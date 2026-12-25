@@ -24,7 +24,6 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -78,8 +77,10 @@ class AndroidPcmPortTest {
         val spanMs = (chunks.last().captureNanos - chunks.first().captureNanos) / 1e6
         val arrivalSpanMs = (arrivals.last() - arrivals.first()) / 1e6
         note("capture ${port.diagnostics.value} span=$spanMs arrivals=$arrivalSpanMs age=${agesMs.min()}..${agesMs.max()}")
-        // Compared with arrival times, not with 20 ms each: an emulated microphone may run slowly.
-        assertTrue(abs(spanMs - arrivalSpanMs) < 600, "captured over $spanMs ms but arrived over $arrivalSpanMs ms")
+        // Dates must follow the audio, 99 steps of 20 ms, and stretch no further than its delivery did.
+        // They may lag behind delivery: emulated microphones stall even for a plain AudioRecord.
+        val longestSpanMs = maxOf(1_980.0, arrivalSpanMs) + 100
+        assertTrue(spanMs in 1_880.0..longestSpanMs, "captured over $spanMs ms but arrived over $arrivalSpanMs ms")
         assertTrue(agesMs.all { it in 15.0..2_000.0 }, "ages $agesMs")
         val stepsMs = chunks.zipWithNext { a, b -> (b.captureNanos - a.captureNanos) / 1e6 }
         assertTrue(stepsMs.all { it > -20 }, "capture times run backwards: $stepsMs")
