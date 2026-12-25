@@ -1,0 +1,176 @@
+package dev.sonicsdk.auth
+
+import dev.sonicsdk.core.fakes.FakeAir
+import dev.sonicsdk.core.fakes.FakeModem
+import dev.sonicsdk.core.fakes.FakePort
+import dev.sonicsdk.core.session.AckMode
+import dev.sonicsdk.core.session.DropReason
+import dev.sonicsdk.core.session.FailureReason
+import dev.sonicsdk.core.session.LinkTiming
+import dev.sonicsdk.core.session.ResponderConfig
+import dev.sonicsdk.core.session.ResponderEvent
+import dev.sonicsdk.core.session.ResponderSession
+import dev.sonicsdk.core.session.SenderSession
+import dev.sonicsdk.core.session.SessionConfig
+import dev.sonicsdk.core.session.SessionState
+import dev.sonicsdk.core.wire.AckStatus
+import dev.sonicsdk.core.wire.Frame
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+import kotlin.random.Random
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
+
+/** The boundary between the core's short-lived ACK cache and the ledger, in real sessions. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AuthenticatedSessionTest {
+    private class World(val scope: TestScope) {
+        val air = FakeAir(scope.testScheduler)
+        val clock = EpochClock { 1_766_620_800 + air.now / 1_000 }
+        val issuer = IssuerKey(7, ByteArray(32) { 3 }, 0, Long.MAX_VALUE)
+        val store = CountingStore()
+        val rider = TokenSigner(issuer.derive(TokenPurpose.TICKET, 42), clock)
+        val gateModem = FakeModem()
+        val events = mutableListOf<ResponderEvent>()
+
+        fun sender(signer: TokenSigner = rider, port: FakePort = air.port()) = SenderSession(
+            FakeModem(), port, air.sensor(), signer, SessionConfig(), air.clock, Random(1),
+            StandardTestDispatcher(scope.testScheduler),
+        )
+
+        fun startGate(config: ResponderConfig = ResponderConfig(7), keys: KeySource = IssuerKeyRing(listOf(copyOfIssuer()))): Job {
+            val session = ResponderSession(
+                gateModem, air.port(), TokenVerifier(keys, store, clock = clock), config, LinkTiming(), air.clock,
+                StandardTestDispatcher(scope.testScheduler),
+            )
+            return scope.backgroundScope.launch { session.listen().collect { events += it } }
+        }
+
+        private fun copyOfIssuer() = IssuerKey(7, ByteArray(32) { 3 }, 0, Long.MAX_VALUE)
+    }
+
+    private class CountingStore(private val store: ReplayStore = InMemoryReplayStore()) : ReplayStore by store {
+        var attempts = 0
+        override suspend fun redeem(redemption: Redemption): Boolean {
+            attempts++
+            return store.redeem(redemption)
+        }
+    }
+
+    private fun simulate(block: suspend TestScope.(World) -> Unit) = runTest { block(World(this)) }
+    private fun rejected(status: AckStatus) = SessionState.Failed(FailureReason.Rejected(status))
+
+    @Test
+    fun `token is verified and acknowledged`() = simulate { w ->
+        w.startGate()
+        val token = w.rider.newToken()
+        assertEquals(SessionState.Verified, w.sender().send(token))
+        assertEquals(listOf<ResponderEvent>(ResponderEvent.Accepted(token)), w.events)
+    }
+
+    @Test
+    fun `retry after a lost ack gets the first ack again without touching the ledger`() = simulate { w ->
+        w.air.channel = { index, pcm -> pcm.takeUnless { index == 1 } }
+        w.startGate()
+        val token = w.rider.newToken()
+        assertEquals(SessionState.Verified, w.sender().send(token))
+        assertEquals(listOf(ResponderEvent.Accepted(token), ResponderEvent.DuplicateSuppressed(token)), w.events)
+        assertEquals(1, w.store.attempts)
+        val (first, second) = w.gateModem.encoded
+        assertContentEquals(first, second)
+    }
+
+    @Test
+    fun `replay after the cache window is answered already redeemed`() = simulate { w ->
+        w.startGate()
+        val token = w.rider.newToken()
+        w.sender().send(token)
+        delay(12.seconds) // The default duplicate window. The token itself is still valid.
+        assertEquals(rejected(AckStatus.ALREADY_REDEEMED), w.sender().send(token))
+        assertEquals(
+            listOf(ResponderEvent.Accepted(token), ResponderEvent.Rejected(token, AckStatus.ALREADY_REDEEMED)), w.events,
+        )
+    }
+
+    @Test
+    fun `replay inside the cache window admits nobody`() = simulate { w ->
+        w.startGate()
+        val token = w.rider.newToken()
+        w.sender().send(token)
+        delay(3.seconds)
+        w.sender().send(token)
+        assertEquals(listOf(ResponderEvent.Accepted(token), ResponderEvent.DuplicateSuppressed(token)), w.events)
+    }
+
+    @Test
+    fun `replay to a restarted gate is refused`() = simulate { w ->
+        val gate = w.startGate()
+        val token = w.rider.newToken()
+        w.sender().send(token)
+        gate.cancelAndJoin()
+        w.startGate()
+        assertEquals(rejected(AckStatus.ALREADY_REDEEMED), w.sender().send(token))
+        assertEquals(1, w.events.count { it is ResponderEvent.Accepted })
+    }
+
+    @Test
+    fun `expired token is refused with a signed answer and a forged one with silence`() = simulate { w ->
+        w.startGate()
+        val old = w.rider.newToken()
+        delay(120.seconds)
+        assertEquals(rejected(AckStatus.EXPIRED), w.sender().send(old))
+        val forger = TokenSigner(TokenKey(TokenPurpose.TICKET, 7, 42, ByteArray(32)), w.clock)
+        val forged = forger.newToken()
+        assertEquals(
+            SessionState.Failed(FailureReason.AckTimeout(1)),
+            w.sender(forger).send(forged, AckMode.AcousticOffline(maxAttempts = 1)),
+        )
+        assertEquals(ResponderEvent.Dropped(DropReason.UNAUTHENTIC), w.events.last())
+    }
+
+    /**
+     * Listen-before-talk can delay each retry by up to five seconds, so the last one may come after
+     * the default 12 s window. The rider, already admitted, would then be told ALREADY_REDEEMED.
+     */
+    @Test
+    fun `slow retries on a busy channel need a longer duplicate window`() = simulate { w ->
+        w.air.channel = { index, pcm -> pcm.takeUnless { index == 1 || index == 3 } } // Loses two ACKs.
+        w.air.noiseMs += listOf(3_700L..7_700L, 11_500L..15_500L)
+        w.startGate(ResponderConfig(7, duplicateWindow = 20.seconds))
+        assertEquals(SessionState.Verified, w.sender().send(w.rider.newToken()))
+        assertEquals(1, w.events.count { it is ResponderEvent.Accepted })
+        assertEquals(1, w.store.attempts)
+    }
+
+    @Test
+    fun `room broadcast reaches several listeners and nobody answers`() = simulate { w ->
+        val key = w.issuer.derive(TokenPurpose.BROADCAST, 900)
+        val heard = List(3) { mutableListOf<ResponderEvent>() }
+        for (events in heard) {
+            val verifier = TokenVerifier(key, InMemoryReplayStore(), TokenPurpose.BROADCAST, clock = w.clock)
+            val session = ResponderSession(
+                FakeModem(), w.air.port(), verifier, ResponderConfig(7, acknowledge = false), LinkTiming(), w.air.clock,
+                StandardTestDispatcher(testScheduler),
+            )
+            backgroundScope.launch { session.listen().collect { events += it } }
+        }
+        val room = TokenSigner(key, w.clock)
+        val sender = w.sender(room)
+        val tokens = List(2) {
+            val token = room.newToken()
+            assertEquals(SessionState.Sent, sender.send(token, AckMode.None))
+            delay(30.seconds)
+            token
+        }
+        for (events in heard) assertEquals(tokens.map<Frame, ResponderEvent> { ResponderEvent.Accepted(it) }, events)
+        assertEquals(2, w.air.bursts.size)
+    }
+}

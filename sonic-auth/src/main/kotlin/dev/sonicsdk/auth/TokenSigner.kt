@@ -1,0 +1,58 @@
+package dev.sonicsdk.auth
+
+import dev.sonicsdk.auth.internal.ackMac
+import dev.sonicsdk.auth.internal.tokenMac
+import dev.sonicsdk.core.auth.AuthResult
+import dev.sonicsdk.core.auth.FrameAuthenticator
+import dev.sonicsdk.core.wire.AckBody
+import dev.sonicsdk.core.wire.AckStatus
+import dev.sonicsdk.core.wire.Frame
+import dev.sonicsdk.core.wire.TimeWindow
+import dev.sonicsdk.core.wire.TokenBody
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+/** Wall-clock time. Signer and verifier must agree to within the verifier's allowed skew. */
+public fun interface EpochClock {
+    public fun seconds(): Long
+
+    public companion object {
+        public val SYSTEM: EpochClock = EpochClock { Math.floorDiv(System.currentTimeMillis(), 1000L) }
+    }
+}
+
+/**
+ * Makes tokens, and checks the ACKs that answer them. For a rider's ticket, or for a room's
+ * broadcast sent with `AckMode.None`.
+ */
+public class TokenSigner(
+    private val key: TokenKey,
+    private val clock: EpochClock = EpochClock.SYSTEM,
+) : FrameAuthenticator {
+    private val random = SecureRandom()
+
+    /**
+     * Makes a token for the current time with a new nonce. Call it for each `SenderSession.send`:
+     * a token expires within about a minute, and each one is accepted once.
+     */
+    public fun newToken(): Frame {
+        val bucket = TimeWindow.bucketAt(clock.seconds())
+        val nonce = random.nextInt()
+        fun frame(mac: ByteArray) =
+            TokenBody(TimeWindow.toWire(bucket), key.subjectId, nonce, mac).toFrame(key.domainId)
+        val unsigned = frame(ByteArray(TokenBody.MAC_BYTES))
+        return frame(key.use { tokenMac(it, unsigned, bucket) })
+    }
+
+    override fun verifyAck(sentToken: Frame, ack: Frame): AckStatus? {
+        val body = AckBody.parse(ack) ?: return null
+        val expected = key.use { ackMac(it, sentToken, body.status) }
+        return body.status.takeIf { ack.domainId == sentToken.domainId && MessageDigest.isEqual(expected, body.mac) }
+    }
+
+    /** A signer has no ledger, so it cannot admit anyone. */
+    override suspend fun verify(token: Frame): AuthResult = AuthResult.Unauthentic
+
+    override suspend fun createAck(token: Frame, status: AckStatus): Frame =
+        throw UnsupportedOperationException("Use TokenVerifier to answer tokens")
+}

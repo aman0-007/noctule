@@ -1,7 +1,7 @@
 # Wire format v1
 
-All integers are big-endian. `sonic-core` implements this layout. The MAC inputs are a **draft** until
-`sonic-auth` is implemented.
+All integers are big-endian. `sonic-core` implements this layout and `sonic-auth` the
+MACs.
 
 | Offset | Field | Notes |
 |---|---|---|
@@ -27,15 +27,44 @@ The CRC only detects noise. It is not a security check.
 `bucket = floor(unixSeconds / 30)`. The wire carries its low byte, which repeats about every 2 h 8 min.
 The verifier finds the full bucket within one bucket of its own clock and uses all 64 bits in the MAC.
 
-## MAC inputs (draft)
+## MAC inputs
 
 ```
-ticketKey = HKDF-SHA256(issuerKey, info = "sonic/v1/ticket" || subjectId)
-tokenMac  = HMAC-SHA256(ticketKey, "sonic/v1/token" || frame[0..2] || bucket:u64 || subjectId || nonce)[0..7]
-ackMac    = HMAC-SHA256(ticketKey, "sonic/v1/ack" || ackFrame[0..3] || tokenFrame[0..23])[0..5]
+key      = HKDF-SHA256(ikm = issuerKey, salt = 32 zero bytes, info = purpose || domainId:u16 || subjectId:u48, 32 bytes)
+tokenMac = HMAC-SHA256(key, "sonic/v1/token" || frame[0..2] || bucket:u64 || frame[4..13])[0..7]
+ackMac   = HMAC-SHA256(key, "sonic/v1/ack" || ackFrame[0..3] || tokenFrame[0..23])[0..5]
 ```
 
-Byte ranges are inclusive. `issuerKey` is scoped to a route and day.
+Byte ranges are inclusive and labels are ASCII. `purpose` is `sonic/v1/ticket` or `sonic/v1/broadcast`.
+`frame[0..2]` is the header and `domainId`, `frame[4..13]` the `subjectId` and nonce, and `ackFrame[0..3]` the
+header, `domainId` and status. `issuerKey` is at least 32 bytes, and scoped to a route and day.
+
+The two purposes share one frame type. A verifier accepts only the purpose it was set up for, because
+the other one uses unrelated keys.
+
+### Test vectors
+
+`issuerKey = 000102...1f`, `domainId = 0x1234`, `subjectId = 0x0102030405ab`, `nonce = 0xdeadbeef`,
+`bucket = 58887360` (Unix time 1766620800), ACK status verified.
+
+| | Ticket | Broadcast |
+|---|---|---|
+| key | `9763fe4620fffc7eb09a7e7ed05cb2dd`<br>`e2eada7720cf3854ea5b6808d96f7d72` | `7dcb64299a07e3c0dc1a7955239c4a81`<br>`624629a5ec5ee3d29cab21e2008670f1` |
+| token frame | `441234c00102030405abdeadbeef0b7595f98ca5eb9c14c0` | `441234c00102030405abdeadbeef20a06e67c9abe3f2f7eb` |
+| ACK frame | `481234013e939f543f115d92` | `4812340110c84b0e6a5043a6` |
+
+## Token lifecycle at a validator
+
+| When the token arrives | Answer |
+|---|---|
+| First time, within one bucket of the validator's clock | `VERIFIED` |
+| Again within `ResponderConfig.duplicateWindow` (12 s) | The first ACK again, from memory |
+| Again later, up to about an hour from its bucket | `ALREADY_REDEEMED` |
+| Never redeemed, and outside the allowed skew by up to about an hour | `EXPIRED` |
+| Older than that, or a wrong MAC | Silence |
+
+The ledger is keyed by `(domainId, subjectId, nonce)`, so it stops copies of a token. It does not limit how
+many new tokens the holder of a ticket key can make.
 
 ## Timing
 
