@@ -31,10 +31,18 @@ public class RoomReplayStore(
         .build()
     private val dao = database.redemptions()
 
-    // The primary key makes this atomic: SQLite ignores the second insert.
-    override suspend fun redeem(redemption: Redemption): Boolean = dao.insert(redemption.toEntity()) != IGNORED
+    // Each is a single statement, so SQLite makes it atomic, even between processes.
+    override suspend fun redeem(redemption: Redemption, policy: RedemptionPolicy): Boolean = when (policy) {
+        RedemptionPolicy.SingleUse -> with(redemption) {
+            dao.insertIfSubjectIsNew(id.domainId, id.subjectId, id.nonce, redeemedAt, expiresAt)
+        }
+        RedemptionPolicy.MultiUse -> dao.insert(redemption.toEntity())
+    } != NOT_INSERTED
 
-    override suspend fun isRedeemed(id: RedemptionId): Boolean = dao.exists(id.domainId, id.subjectId, id.nonce)
+    override suspend fun isRedeemed(id: RedemptionId, policy: RedemptionPolicy): Boolean = when (policy) {
+        RedemptionPolicy.SingleUse -> dao.subjectExists(id.domainId, id.subjectId)
+        RedemptionPolicy.MultiUse -> dao.exists(id.domainId, id.subjectId, id.nonce)
+    }
 
     override suspend fun prune(expiredBefore: Long): Int = dao.prune(expiredBefore, includeUnsynced = !keepUntilSynced)
 
@@ -45,7 +53,7 @@ public class RoomReplayStore(
     override fun close(): Unit = database.close()
 
     private companion object {
-        const val IGNORED = -1L
+        const val NOT_INSERTED = -1L
     }
 }
 
@@ -72,6 +80,20 @@ private fun Redemption.toEntity() =
 internal abstract class RedemptionDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insert(redemption: RedemptionEntity): Long
+
+    @Query(
+        """
+        INSERT INTO redemptions (domainId, subjectId, nonce, redeemedAt, expiresAt, synced)
+        SELECT :domainId, :subjectId, :nonce, :redeemedAt, :expiresAt, 0
+        WHERE NOT EXISTS (SELECT 1 FROM redemptions WHERE domainId = :domainId AND subjectId = :subjectId)
+        """,
+    )
+    abstract suspend fun insertIfSubjectIsNew(
+        domainId: Int, subjectId: Long, nonce: Int, redeemedAt: Long, expiresAt: Long,
+    ): Long
+
+    @Query("SELECT EXISTS(SELECT 1 FROM redemptions WHERE domainId = :domainId AND subjectId = :subjectId)")
+    abstract suspend fun subjectExists(domainId: Int, subjectId: Long): Boolean
 
     @Query("SELECT EXISTS(SELECT 1 FROM redemptions WHERE domainId = :domainId AND subjectId = :subjectId AND nonce = :nonce)")
     abstract suspend fun exists(domainId: Int, subjectId: Long, nonce: Int): Boolean

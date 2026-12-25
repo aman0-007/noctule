@@ -241,7 +241,7 @@ class TokenAuthTest {
             riderTime = time
             gateTime = time
             assertEquals(authentic(AckStatus.VERIFIED), gate.verify(signer().newToken()))
-            assertEquals(kept, store.isRedeemed(id))
+            assertEquals(kept, store.isRedeemed(id, RedemptionPolicy.MultiUse))
         }
         // The clock is moved back within the retention time: the token redeemed just now stays spent.
         val last = signer().newToken()
@@ -262,6 +262,48 @@ class TokenAuthTest {
         assertFailsWith<java.io.IOException> { verifier(store = flaky).verify(token) }
         broken = false
         assertEquals(authentic(AckStatus.VERIFIED), verifier(store = flaky).verify(token))
+    }
+
+    // --- single-use tickets
+
+    @Test
+    fun `single use ticket admits once whichever phone or token is used`() = runTest {
+        val gate = verifier(config = VerifierConfig(RedemptionPolicy.SingleUse))
+        val clone = TokenSigner(TokenKey(TokenPurpose.TICKET, 7, 42, issuer().derive(TokenPurpose.TICKET, 42).export())) { riderTime }
+        val first = signer().newToken()
+        assertEquals(authentic(AckStatus.VERIFIED), gate.verify(first))
+        for (token in listOf(first, signer().newToken(), clone.newToken())) {
+            assertEquals(authentic(AckStatus.ALREADY_REDEEMED), gate.verify(token))
+        }
+        assertEquals(authentic(AckStatus.VERIFIED), gate.verify(signer(subject = 43).newToken()))
+        gateTime += 600
+        assertEquals(authentic(AckStatus.ALREADY_REDEEMED), gate.verify(clone.newToken()), "also when its clock is wrong")
+    }
+
+    @Test
+    fun `multi use pass admits again with a new token only`() = runTest {
+        val gate = verifier(config = VerifierConfig(RedemptionPolicy.MultiUse))
+        val first = signer().newToken()
+        assertEquals(authentic(AckStatus.VERIFIED), gate.verify(first))
+        assertEquals(authentic(AckStatus.ALREADY_REDEEMED), gate.verify(first))
+        assertEquals(authentic(AckStatus.VERIFIED), gate.verify(signer().newToken()))
+    }
+
+    @Test
+    fun `used ticket stays used for as long as its issuer key works`() = runTest {
+        val until = base + 30 * 86_400
+        val gate = verifier(issuer(until = until), config = VerifierConfig(RedemptionPolicy.SingleUse))
+        gate.verify(signer().newToken())
+        assertEquals(until, store.unsynced(1).single().expiresAt)
+        for (days in listOf(1L, 2L, 10L, 29L)) {
+            riderTime = base + days * 86_400
+            gateTime = riderTime
+            gate.verify(signer(subject = 1_000 + days).newToken()) // Triggers pruning.
+            assertEquals(authentic(AckStatus.ALREADY_REDEEMED), gate.verify(signer().newToken()), "day $days")
+        }
+        riderTime = until
+        gateTime = until
+        assertEquals(AuthResult.Unauthentic, gate.verify(signer().newToken()))
     }
 
     // --- key rotation
@@ -335,6 +377,16 @@ class TokenAuthTest {
         assertContentEquals(ByteArray(32) { 5 }, input, "the caller's array belongs to the caller")
         assertFailsWith<IllegalStateException> { key.export() }
         assertFailsWith<IllegalStateException> { TokenSigner(key).newToken() }
+    }
+
+    @Test
+    fun `key with an end date stops being accepted`() = runTest {
+        val key = TokenKey(TokenPurpose.TICKET, 7, 42, secret, validUntil = base + 10)
+        val gate = TokenVerifier(key, store) { gateTime }
+        gateTime = base + 9
+        assertEquals(authentic(AckStatus.VERIFIED), gate.verify(TokenSigner(key) { base }.newToken()))
+        gateTime = base + 10
+        assertEquals(AuthResult.Unauthentic, gate.verify(TokenSigner(key) { base }.newToken()))
     }
 
     @Test

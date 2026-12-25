@@ -28,6 +28,8 @@ public class TokenKey(
     /** The ticket, user or session ID. */
     public val subjectId: Long,
     secret: ByteArray,
+    /** Verifiers accept its tokens until just before this time, in Unix seconds. Signers ignore it. */
+    public val validUntil: Long = Long.MAX_VALUE,
 ) : KeySource, AutoCloseable {
     private val secret = secret.copyOf()
     private var closed = false
@@ -41,8 +43,10 @@ public class TokenKey(
     public fun export(): ByteArray = use { it.copyOf() }
 
     override fun keysFor(purpose: TokenPurpose, domainId: Int, subjectId: Long, epochSeconds: Long): List<TokenKey> =
-        if (purpose == this.purpose && domainId == this.domainId && subjectId == this.subjectId) {
-            listOf(use { TokenKey(purpose, domainId, subjectId, it) })
+        if (purpose == this.purpose && domainId == this.domainId && subjectId == this.subjectId &&
+            epochSeconds < validUntil
+        ) {
+            listOf(use { TokenKey(purpose, domainId, subjectId, it, validUntil) })
         } else {
             emptyList()
         }
@@ -97,7 +101,7 @@ public class IssuerKey(
         val scope = ByteBuffer.allocate(8).putShort(domainId.toShort())
             .putShort((subjectId ushr 32).toShort()).putInt(subjectId.toInt()).array()
         val derived = hkdfSha256(secret, info = purpose.label + scope)
-        return TokenKey(purpose, domainId, subjectId, derived).also { derived.fill(0) }
+        return TokenKey(purpose, domainId, subjectId, derived, validUntil).also { derived.fill(0) }
     }
 
     /** Wipes the secret. Best effort, as for [TokenKey.close]. */

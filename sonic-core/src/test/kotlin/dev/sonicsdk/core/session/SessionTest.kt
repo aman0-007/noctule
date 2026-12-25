@@ -219,7 +219,7 @@ class SessionTest {
         w.startGate()
         val token = w.auth.token(1)
         w.rider.send(token)
-        delay(13_000)
+        delay(20_000)
         assertEquals(SessionState.Failed(FailureReason.Rejected(AckStatus.ALREADY_REDEEMED)), w.rider.send(token))
         assertEquals(ResponderEvent.Rejected(token, AckStatus.ALREADY_REDEEMED), w.events.last())
     }
@@ -307,6 +307,18 @@ class SessionTest {
         w.riderPort.stopDurationMs = 300 // Restoring volume and focus can be slow on a busy phone.
         w.startGate()
         assertEquals(SessionState.Verified, w.rider.send(w.auth.token(1), AckMode.AcousticOffline(maxAttempts = 1)))
+    }
+
+    @Test
+    fun `duplicate window outlasts the slowest default retries`() {
+        val mode = AckMode.AcousticOffline()
+        val config = SessionConfig()
+        val modem = FakeModem()
+        for (profile in modem.capabilities.profiles) {
+            val retry = mode.window + config.maxChannelWait + modem.capabilities.airtime(FrameClass.STANDARD, profile)
+            val slowest = retry * (mode.maxAttempts - 1)
+            assertTrue(ResponderConfig(7).duplicateWindow > slowest + 1.seconds, "$profile needs $slowest")
+        }
     }
 
     // --- external callback and one-way listening

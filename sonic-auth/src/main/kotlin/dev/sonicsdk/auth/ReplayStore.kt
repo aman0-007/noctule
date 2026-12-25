@@ -6,9 +6,24 @@ public data class Redemption(
     val id: RedemptionId,
     /** Unix seconds. */
     val redeemedAt: Long,
-    /** Unix seconds from which the token is refused for its age alone. */
+    /** Unix seconds from which it is refused for its age alone, so the ledger may forget it. */
     val expiresAt: Long,
 )
+
+/** What a redemption uses up. */
+public enum class RedemptionPolicy {
+    /**
+     * The whole ticket: `(domainId, subjectId)`. For tickets that admit once. A copy of the ticket on
+     * another phone is refused after the first admission.
+     */
+    SingleUse,
+
+    /**
+     * One token: `(domainId, subjectId, nonce)`. For passes and broadcasts. The holder of the key can
+     * make another token and be admitted again, and so can anyone the key was copied to.
+     */
+    MultiUse,
+}
 
 /**
  * The ledger of redeemed tokens. Implementations must be thread-safe.
@@ -18,12 +33,12 @@ public data class Redemption(
  */
 public interface ReplayStore {
     /**
-     * Records [redemption] and returns true, or returns false and changes nothing if its ID is
-     * already recorded. Atomic, and durable before it returns.
+     * Records [redemption] and returns true, or returns false and changes nothing if [policy] finds
+     * it already used. Atomic, and durable before it returns.
      */
-    public suspend fun redeem(redemption: Redemption): Boolean
+    public suspend fun redeem(redemption: Redemption, policy: RedemptionPolicy): Boolean
 
-    public suspend fun isRedeemed(id: RedemptionId): Boolean
+    public suspend fun isRedeemed(id: RedemptionId, policy: RedemptionPolicy): Boolean
 
     /**
      * Forgets redemptions whose [Redemption.expiresAt] is before [expiredBefore], and returns how
@@ -47,13 +62,19 @@ public class InMemoryReplayStore(private val keepUntilSynced: Boolean = false) :
 
     private val entries = LinkedHashMap<RedemptionId, Entry>()
 
-    override suspend fun redeem(redemption: Redemption): Boolean = synchronized(entries) {
-        if (redemption.id in entries) return false
+    override suspend fun redeem(redemption: Redemption, policy: RedemptionPolicy): Boolean = synchronized(entries) {
+        if (isUsed(redemption.id, policy)) return false
         entries[redemption.id] = Entry(redemption)
         true
     }
 
-    override suspend fun isRedeemed(id: RedemptionId): Boolean = synchronized(entries) { id in entries }
+    override suspend fun isRedeemed(id: RedemptionId, policy: RedemptionPolicy): Boolean =
+        synchronized(entries) { isUsed(id, policy) }
+
+    private fun isUsed(id: RedemptionId, policy: RedemptionPolicy) = when (policy) {
+        RedemptionPolicy.SingleUse -> entries.keys.any { it.domainId == id.domainId && it.subjectId == id.subjectId }
+        RedemptionPolicy.MultiUse -> id in entries
+    }
 
     override suspend fun prune(expiredBefore: Long): Int = synchronized(entries) {
         val before = entries.size

@@ -15,10 +15,13 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 
 public data class VerifierConfig(
+    /** Set to [RedemptionPolicy.SingleUse] for tickets that admit once. */
+    val redemptionPolicy: RedemptionPolicy = RedemptionPolicy.MultiUse,
     /** Clock difference allowed either way, in 30-second buckets. */
     val skewBuckets: Int = TimeWindow.DEFAULT_SKEW,
     /**
-     * How long redemptions are kept after their token expires. Protects against replays if this
+     * How long redemptions are kept after they expire: with their token, or for
+     * [RedemptionPolicy.SingleUse] with the ticket's key, see [IssuerKey.validUntil]. Protects against replays if this
      * phone's clock is later moved back by up to this much.
      */
     val retention: Duration = 24.hours,
@@ -62,14 +65,19 @@ public class TokenVerifier(
         val key = findKey(token, body, bucket, now) ?: return AuthResult.Unauthentic
 
         val status = try {
+            val policy = config.redemptionPolicy
             val id = RedemptionId(token.domainId, body.subjectId, body.nonce)
             if (abs(bucket - currentBucket) <= config.skewBuckets) {
                 // Before redeeming, so that a failure cannot burn a ticket without admitting its holder.
                 pruneIfDue(now)
-                val expiresAt = (bucket + config.skewBuckets + 1) * TimeWindow.BUCKET_SECONDS
-                if (store.redeem(Redemption(id, redeemedAt = now, expiresAt))) AckStatus.VERIFIED else AckStatus.ALREADY_REDEEMED
+                val expiresAt = when (policy) {
+                    // Until then the holder can make new tokens, so the ticket must stay spent.
+                    RedemptionPolicy.SingleUse -> key.validUntil
+                    RedemptionPolicy.MultiUse -> (bucket + config.skewBuckets + 1) * TimeWindow.BUCKET_SECONDS
+                }
+                if (store.redeem(Redemption(id, redeemedAt = now, expiresAt), policy)) AckStatus.VERIFIED else AckStatus.ALREADY_REDEEMED
             } else {
-                if (store.isRedeemed(id)) AckStatus.ALREADY_REDEEMED else AckStatus.EXPIRED
+                if (store.isRedeemed(id, policy)) AckStatus.ALREADY_REDEEMED else AckStatus.EXPIRED
             }
         } catch (e: Throwable) {
             key.close()

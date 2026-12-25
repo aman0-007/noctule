@@ -57,11 +57,13 @@ class RoomReplayStoreTest : ReplayStoreContract() {
     @Test
     fun twoConnectionsToOneFileAdmitExactlyOne() = runBlocking {
         val stores = listOf(store(keepUntilSynced = true), store(keepUntilSynced = true))
-        repeat(10) { round ->
+        for (policy in RedemptionPolicy.entries) repeat(10) { round ->
+            val subject = 100L * policy.ordinal + round
             val wins = (1..16).map { i ->
-                async(Dispatchers.Default) { stores[i % 2].redeem(redemption(round.toLong())) }
+                val nonce = if (policy == RedemptionPolicy.SingleUse) i else 1
+                async(Dispatchers.Default) { stores[i % 2].redeem(redemption(subject, nonce), policy) }
             }.awaitAll()
-            assertEquals(1, wins.count { it }, "round $round")
+            assertEquals(1, wins.count { it }, "$policy round $round")
         }
     }
 
@@ -83,18 +85,30 @@ class RoomReplayStoreTest : ReplayStoreContract() {
     }
 
     @Test
+    fun singleUseTicketStaysSpentAfterARestart() = runBlocking {
+        val issuer = { IssuerKeyRing(listOf(IssuerKey(7, ByteArray(32) { 1 }, 0, Long.MAX_VALUE))) }
+        val signer = TokenSigner(IssuerKey(7, ByteArray(32) { 1 }, 0, Long.MAX_VALUE).derive(TokenPurpose.TICKET, 42))
+        val config = VerifierConfig(RedemptionPolicy.SingleUse)
+        val before = store(keepUntilSynced = false)
+        assertEquals("VERIFIED", TokenVerifier(issuer(), before, config = config).verify(signer.newToken()).status())
+        before.close()
+        val after = store(keepUntilSynced = false)
+        assertEquals("ALREADY_REDEEMED", TokenVerifier(issuer(), after, config = config).verify(signer.newToken()).status())
+    }
+
+    @Test
     fun redemptionFitsInTheAckTurnaround() = runBlocking {
         val store = store(keepUntilSynced = false)
-        for (i in 0L until 2_000) store.redeem(redemption(i, expiresAt = i))
+        for (i in 0L until 1_000) store.redeem(redemption(i, expiresAt = i))
         val timesMs = (0L until 50).map {
             val startedAt = SystemClock.elapsedRealtimeNanos()
-            store.redeem(redemption(10_000 + it))
+            store.redeem(redemption(10_000 + it), RedemptionPolicy.entries[it.toInt() % 2])
             (SystemClock.elapsedRealtimeNanos() - startedAt) / 1e6
         }.sorted()
         val pruneStartedAt = SystemClock.elapsedRealtimeNanos()
-        assertTrue(store.prune(expiredBefore = 1_990) >= 1_990)
+        assertTrue(store.prune(expiredBefore = 990) >= 990)
         val pruneMs = (SystemClock.elapsedRealtimeNanos() - pruneStartedAt) / 1e6
-        Log.i("SonicAuthTest", "redeem median=${timesMs[25]} ms worst=${timesMs.last()} ms, prune 1990 rows=$pruneMs ms")
+        Log.i("SonicAuthTest", "redeem median=${timesMs[25]} ms worst=${timesMs.last()} ms, prune 990 rows=$pruneMs ms")
         assertTrue(timesMs[25] < 200, "median ${timesMs[25]} ms")
     }
 

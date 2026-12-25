@@ -46,9 +46,12 @@ class AuthenticatedSessionTest {
             StandardTestDispatcher(scope.testScheduler),
         )
 
-        fun startGate(config: ResponderConfig = ResponderConfig(7), keys: KeySource = IssuerKeyRing(listOf(copyOfIssuer()))): Job {
+        fun startGate(policy: RedemptionPolicy = RedemptionPolicy.MultiUse): Job {
+            val verifier = TokenVerifier(
+                IssuerKeyRing(listOf(copyOfIssuer())), store, config = VerifierConfig(policy), clock = clock,
+            )
             val session = ResponderSession(
-                gateModem, air.port(), TokenVerifier(keys, store, clock = clock), config, LinkTiming(), air.clock,
+                gateModem, air.port(), verifier, ResponderConfig(7), LinkTiming(), air.clock,
                 StandardTestDispatcher(scope.testScheduler),
             )
             return scope.backgroundScope.launch { session.listen().collect { events += it } }
@@ -59,9 +62,9 @@ class AuthenticatedSessionTest {
 
     private class CountingStore(private val store: ReplayStore = InMemoryReplayStore()) : ReplayStore by store {
         var attempts = 0
-        override suspend fun redeem(redemption: Redemption): Boolean {
+        override suspend fun redeem(redemption: Redemption, policy: RedemptionPolicy): Boolean {
             attempts++
-            return store.redeem(redemption)
+            return store.redeem(redemption, policy)
         }
     }
 
@@ -93,7 +96,7 @@ class AuthenticatedSessionTest {
         w.startGate()
         val token = w.rider.newToken()
         w.sender().send(token)
-        delay(12.seconds) // The default duplicate window. The token itself is still valid.
+        delay(20.seconds) // The default duplicate window. The token itself is still valid.
         assertEquals(rejected(AckStatus.ALREADY_REDEEMED), w.sender().send(token))
         assertEquals(
             listOf(ResponderEvent.Accepted(token), ResponderEvent.Rejected(token, AckStatus.ALREADY_REDEEMED)), w.events,
@@ -136,18 +139,50 @@ class AuthenticatedSessionTest {
         assertEquals(ResponderEvent.Dropped(DropReason.UNAUTHENTIC), w.events.last())
     }
 
-    /**
-     * Listen-before-talk can delay each retry by up to five seconds, so the last one may come after
-     * the default 12 s window. The rider, already admitted, would then be told ALREADY_REDEEMED.
-     */
+    /** Listen-before-talk can delay each retry by up to five seconds. */
     @Test
-    fun `slow retries on a busy channel need a longer duplicate window`() = simulate { w ->
+    fun `slowest retries on a busy channel still get the first ack`() = busyChannel(RedemptionPolicy.MultiUse)
+
+    @Test
+    fun `slowest retries of a single use ticket still get the first ack`() = busyChannel(RedemptionPolicy.SingleUse)
+
+    private fun busyChannel(policy: RedemptionPolicy) = simulate { w ->
         w.air.channel = { index, pcm -> pcm.takeUnless { index == 1 || index == 3 } } // Loses two ACKs.
         w.air.noiseMs += listOf(3_700L..7_700L, 11_500L..15_500L)
-        w.startGate(ResponderConfig(7, duplicateWindow = 20.seconds))
+        w.startGate(policy)
         assertEquals(SessionState.Verified, w.sender().send(w.rider.newToken()))
         assertEquals(1, w.events.count { it is ResponderEvent.Accepted })
         assertEquals(1, w.store.attempts)
+        assertEquals(6, w.air.bursts.size)
+        assertEquals(true, w.air.bursts[4].endMs - w.air.bursts[0].endMs > 12_000, "slower than the old 12 s window")
+    }
+
+    @Test
+    fun `single use retry gets its ack while a new token or a cloned phone is refused`() = simulate { w ->
+        w.air.channel = { index, pcm -> pcm.takeUnless { index == 1 } } // Loses the first ACK.
+        w.startGate(RedemptionPolicy.SingleUse)
+        val token = w.rider.newToken()
+        assertEquals(SessionState.Verified, w.sender().send(token))
+        assertEquals(listOf(ResponderEvent.Accepted(token), ResponderEvent.DuplicateSuppressed(token)), w.events)
+        assertEquals(1, w.store.attempts)
+
+        // All well inside the 20 s window.
+        val again = w.rider.newToken()
+        assertEquals(rejected(AckStatus.ALREADY_REDEEMED), w.sender().send(again))
+        val friend = TokenSigner(w.issuer.derive(TokenPurpose.TICKET, 42), w.clock)
+        val cloned = friend.newToken()
+        assertEquals(rejected(AckStatus.ALREADY_REDEEMED), w.sender(friend).send(cloned))
+        // Refusing the others does not disturb the first phone's cached answer.
+        assertEquals(SessionState.Verified, w.sender().send(token))
+        assertEquals(true, w.air.now < 20_000)
+        assertEquals(
+            listOf(
+                ResponderEvent.Rejected(again, AckStatus.ALREADY_REDEEMED),
+                ResponderEvent.Rejected(cloned, AckStatus.ALREADY_REDEEMED),
+                ResponderEvent.DuplicateSuppressed(token),
+            ),
+            w.events.drop(2),
+        )
     }
 
     @Test

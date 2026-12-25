@@ -58,13 +58,32 @@ the other one uses unrelated keys.
 | When the token arrives | Answer |
 |---|---|
 | First time, within one bucket of the validator's clock | `VERIFIED` |
-| Again within `ResponderConfig.duplicateWindow` (12 s) | The first ACK again, from memory |
+| Again within `ResponderConfig.duplicateWindow` (20 s) | The first ACK again, from memory |
 | Again later, up to about an hour from its bucket | `ALREADY_REDEEMED` |
 | Never redeemed, and outside the allowed skew by up to about an hour | `EXPIRED` |
 | Older than that, or a wrong MAC | Silence |
 
-The ledger is keyed by `(domainId, subjectId, nonce)`, so it stops copies of a token. It does not limit how
-many new tokens the holder of a ticket key can make.
+Whether a token counts as redeemed depends on the validator's `RedemptionPolicy`:
+
+| Policy | A redemption uses up | For |
+|---|---|---|
+| `MultiUse` (default) | `(domainId, subjectId, nonce)`: that token | Passes and broadcasts |
+| `SingleUse` | `(domainId, subjectId)`: the whole ticket, until its issuer key's `validUntil` | Tickets that admit once |
+
+The duplicate window comes before the ledger and matches whole tokens. So the same token sent again after a
+lost ACK gets its `VERIFIED` ACK again under both policies, while under `SingleUse` a new token for the same
+ticket gets `ALREADY_REDEEMED` at once.
+
+20 s is longer than the slowest retries with default settings: two rounds of a 2 s ACK window, up to 5 s of
+waiting for a free channel and a burst of up to 2.1 s, or 18.2 s.
+
+## Limits of the MACs
+
+- **Broadcasts are symmetric.** Whoever can verify a broadcast can also forge one, and pass the key on.
+- **Validators are independent.** Until they share redemptions, each admits the same ticket or token once.
+- **Sound can be relayed.** Nothing here measures distance.
+
+The [README](../README.md#security-what-the-app-must-handle) says what an app should do about each.
 
 ## Timing
 

@@ -16,6 +16,10 @@ abstract class ReplayStoreContract {
     protected fun redemption(subject: Long, nonce: Int = 1, domain: Int = 7, at: Long = 1_000, expiresAt: Long = 1_060) =
         Redemption(RedemptionId(domain, subject, nonce), at, expiresAt)
 
+    // Most tests are about single tokens.
+    protected suspend fun ReplayStore.redeem(redemption: Redemption) = redeem(redemption, RedemptionPolicy.MultiUse)
+    protected suspend fun ReplayStore.isRedeemed(id: RedemptionId) = isRedeemed(id, RedemptionPolicy.MultiUse)
+
     @Test
     fun redeemsOnceAndKeepsTheFirstRecord() = runBlocking {
         val store = store(keepUntilSynced = true)
@@ -37,6 +41,40 @@ abstract class ReplayStoreContract {
         for (item in all) assertTrue(store.redeem(item))
         for (item in all) assertFalse(store.redeem(item))
         assertEquals(all.toSet(), store.unsynced(10).toSet())
+    }
+
+    @Test
+    fun singleUseBlocksTheSubjectWhateverTheNonce() = runBlocking {
+        val store = store(keepUntilSynced = true)
+        val single = RedemptionPolicy.SingleUse
+        assertFalse(store.isRedeemed(redemption(1).id, single))
+        assertTrue(store.redeem(redemption(1, nonce = 5), single))
+        for (nonce in listOf(5, 6, 0, -1)) {
+            assertFalse(store.redeem(redemption(1, nonce = nonce), single), "nonce $nonce")
+            assertTrue(store.isRedeemed(redemption(1, nonce = nonce).id, single), "nonce $nonce")
+        }
+        assertTrue(store.redeem(redemption(2, nonce = 5), single))
+        assertTrue(store.redeem(redemption(1, nonce = 5, domain = 8), single))
+        assertEquals(redemption(1, nonce = 5), store.unsynced(10).first { it.id.subjectId == 1L && it.id.domainId == 7 })
+        assertEquals(3, store.unsynced(10).size)
+    }
+
+    @Test
+    fun singleUseAlsoSeesEarlierMultiUseRedemptions() = runBlocking {
+        val store = store(keepUntilSynced = true)
+        store.redeem(redemption(1, nonce = 5))
+        assertFalse(store.redeem(redemption(1, nonce = 6), RedemptionPolicy.SingleUse))
+    }
+
+    @Test
+    fun concurrentCopiesOfASingleUseTicketAdmitExactlyOne() = runBlocking {
+        val store = store(keepUntilSynced = true)
+        repeat(20) { round ->
+            val wins = (1..32).map { nonce ->
+                async(Dispatchers.Default) { store.redeem(redemption(round.toLong(), nonce), RedemptionPolicy.SingleUse) }
+            }.awaitAll()
+            assertEquals(1, wins.count { it }, "round $round")
+        }
     }
 
     @Test
