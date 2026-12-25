@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="send">Send</string>
+    <string name="share_log">Share log</string>
+    <string name="clear">Clear</string>
+    <string name="status">Channel %1$s\nMic     %2$s\nOutput  %3$s</string>
+</resources>
