@@ -8,7 +8,6 @@ Offline proximity verification between Android phones over near-ultrasonic sound
 | `sonic-modem-ggwave` | Android library + NDK | `ggwave` v0.4.3 behind `AcousticModem`. Not yet tried on real speakers. |
 | `sonic-audio` | Android library, Kotlin only | Microphone, speaker, routing, volume and channel sensing. Not yet tried on real phones. |
 | `sonic-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, and the replay ledger. |
-| `sonic-bench` | Android app | Two-phone smoke test. Has no security: its authenticator accepts everything. |
 
 ```
 ./gradlew :sonic-core:test    # needs a JDK only
@@ -30,9 +29,6 @@ Offline proximity verification between Android phones over near-ultrasonic sound
 # Authentication, including real sessions over a simulated channel. Then the Room ledger on a device.
 ./gradlew :sonic-auth:testDebugUnitTest
 ./gradlew :sonic-auth:connectedDebugAndroidTest
-
-# Two-phone smoke test, minified. See docs/PHONE_TEST.md.
-./gradlew :sonic-bench:assembleRelease
 ```
 
 This makes proxy attendance and ticket sharing harder, not impossible: sound can be relayed live over a
