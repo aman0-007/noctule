@@ -1,0 +1,99 @@
+package dev.sonicsdk.core.internal
+
+import dev.sonicsdk.core.audio.MonotonicClock
+import dev.sonicsdk.core.audio.PcmChunk
+import dev.sonicsdk.core.audio.PcmPort
+import dev.sonicsdk.core.audio.SonicAudioException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration
+
+/**
+ * Gives one coroutine sequential access to the microphone and speaker.
+ *
+ * The microphone keeps running during playback. Self-echo is removed by capture time rather than
+ * arrival time, so audio that was recorded during a burst but delivered late is still discarded.
+ */
+internal class HalfDuplexLink private constructor(
+    private val port: PcmPort,
+    private val clock: MonotonicClock,
+    selfEchoTail: Duration,
+) {
+    private val tailNanos = selfEchoTail.inWholeNanoseconds
+    private val chunks = Channel<PcmChunk>(BUFFERED_CHUNKS, BufferOverflow.DROP_OLDEST)
+    private var deafUntil: Long? = null
+
+    /** Next chunk not contaminated by our own transmission. */
+    suspend fun receive(): PcmChunk {
+        while (true) {
+            // A buffered receive() does not check for cancellation by itself.
+            currentCoroutineContext().ensureActive()
+            val chunk = chunks.receive()
+            val limit = deafUntil
+            // Subtract rather than compare: nanoTime may be negative or wrap.
+            if (limit == null || chunk.captureNanos - limit >= 0) return chunk
+        }
+    }
+
+    /** Plays [pcm]. [PcmPort.stop] always runs, even if playback fails or is cancelled. */
+    suspend fun transmit(pcm: FloatArray) {
+        var failure: Throwable? = null
+        try {
+            port.play(pcm)
+        } catch (t: Throwable) {
+            failure = t
+        }
+        // Counted from the end of the sound, so that slow cleanup does not eat into the ACK window.
+        deafUntil = clock.nanos() + tailNanos
+        try {
+            withContext(NonCancellable) { port.stop() }
+        } catch (t: Throwable) {
+            failure?.addSuppressed(t) ?: run { failure = t }
+        }
+        when (val f = failure) {
+            null -> Unit
+            is CancellationException, is Error -> throw f
+            else -> throw SonicAudioException("Playback failed", f)
+        }
+    }
+
+    private suspend fun pumpMicrophone() {
+        try {
+            port.input.collect { chunks.trySend(it) }
+            chunks.close(SonicAudioException("Microphone stream ended"))
+        } catch (e: CancellationException) {
+            chunks.close(SonicAudioException("Microphone stream was cancelled", e))
+            throw e
+        } catch (e: Exception) {
+            chunks.close(SonicAudioException("Microphone failed", e))
+        }
+    }
+
+    companion object {
+        /** About 2.7 s at 1024 samples and 48 kHz. */
+        private const val BUFFERED_CHUNKS = 128
+
+        /** Opens the microphone for [block]. It is fully closed again before this returns. */
+        suspend fun <T> use(
+            port: PcmPort,
+            clock: MonotonicClock,
+            selfEchoTail: Duration,
+            block: suspend (HalfDuplexLink) -> T,
+        ): T = coroutineScope {
+            val link = HalfDuplexLink(port, clock, selfEchoTail)
+            val microphone = launch { link.pumpMicrophone() }
+            try {
+                block(link)
+            } finally {
+                microphone.cancel()
+            }
+        }
+    }
+}
