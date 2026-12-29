@@ -1,8 +1,10 @@
 package dev.sonicsdk.auth
 
 import dev.sonicsdk.auth.internal.ackMac
+import dev.sonicsdk.auth.internal.challengeTokenMac
 import dev.sonicsdk.auth.internal.tokenMac
 import dev.sonicsdk.core.auth.AuthResult
+import dev.sonicsdk.core.auth.ChallengeResponder
 import dev.sonicsdk.core.auth.FrameAuthenticator
 import dev.sonicsdk.core.wire.AckBody
 import dev.sonicsdk.core.wire.AckStatus
@@ -29,20 +31,31 @@ public fun interface EpochClock {
 public class TokenSigner(
     private val key: TokenKey,
     private val clock: EpochClock = EpochClock.SYSTEM,
-) : FrameAuthenticator {
+) : FrameAuthenticator, ChallengeResponder {
     private val random = SecureRandom()
 
     /**
      * Makes a token for the current time with a new 32-bit random nonce. Call it for each
      * `SenderSession.send`: a token expires within about a minute, and each one is accepted once.
      */
-    public fun newToken(): Frame {
+    public fun newToken(): Frame = createToken { secret, unsigned, bucket -> tokenMac(secret, unsigned, bucket) }
+
+    /** Makes a token cryptographically bound to [challenge] for the challenge-response flow. */
+    override fun signChallengeResponse(challenge: Frame): Frame {
+        require(challenge.type == FrameType.CHALLENGE) { "Expected CHALLENGE frame: ${challenge.type}" }
+        require(challenge.domainId == key.domainId) {
+            "Challenge domainId ${challenge.domainId} does not match key domainId ${key.domainId}"
+        }
+        return createToken { secret, unsigned, bucket -> challengeTokenMac(secret, challenge, unsigned, bucket) }
+    }
+
+    private fun createToken(computeMac: (ByteArray, Frame, Long) -> ByteArray): Frame {
         val bucket = TimeWindow.bucketAt(clock.seconds())
         val nonce = random.nextInt()
         fun frame(mac: ByteArray) =
             TokenBody(TimeWindow.toWire(bucket), key.subjectId, nonce, mac).toFrame(key.domainId)
         val unsigned = frame(ByteArray(TokenBody.MAC_BYTES))
-        return frame(key.use { tokenMac(it, unsigned, bucket) })
+        return frame(key.use { computeMac(it, unsigned, bucket) })
     }
 
     override fun verifyAck(sentToken: Frame, ack: Frame): AckStatus? {

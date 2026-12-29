@@ -1,12 +1,15 @@
 package dev.sonicsdk.auth
 
 import dev.sonicsdk.auth.internal.ackMac
+import dev.sonicsdk.auth.internal.challengeTokenMac
 import dev.sonicsdk.auth.internal.tokenMac
 import dev.sonicsdk.core.auth.AuthResult
+import dev.sonicsdk.core.auth.ChallengeAuthenticator
 import dev.sonicsdk.core.auth.FrameAuthenticator
 import dev.sonicsdk.core.wire.AckBody
 import dev.sonicsdk.core.wire.AckStatus
 import dev.sonicsdk.core.wire.Frame
+import dev.sonicsdk.core.wire.FrameType
 import dev.sonicsdk.core.wire.TimeWindow
 import dev.sonicsdk.core.wire.TokenBody
 import java.security.MessageDigest
@@ -46,7 +49,7 @@ public class TokenVerifier(
     private val purpose: TokenPurpose = TokenPurpose.TICKET,
     private val config: VerifierConfig = VerifierConfig(),
     private val clock: EpochClock = EpochClock.SYSTEM,
-) : FrameAuthenticator, AutoCloseable {
+) : FrameAuthenticator, ChallengeAuthenticator, AutoCloseable {
     private class PendingKey(val key: TokenKey, var refs: Int = 1, var activeAcks: Int = 0, var evicted: Boolean = false)
 
     /**
@@ -59,7 +62,20 @@ public class TokenVerifier(
     private var lastPruneCheckAt = Long.MIN_VALUE
     private var pruning = false
 
-    override suspend fun verify(token: Frame): AuthResult {
+    override suspend fun verify(token: Frame): AuthResult =
+        verifyWithMac(token) { secret, frame, bucket -> tokenMac(secret, frame, bucket) }
+
+    override suspend fun verifyChallengeResponse(challenge: Frame, token: Frame): AuthResult {
+        if (challenge.type != FrameType.CHALLENGE || token.type != FrameType.TOKEN || challenge.domainId != token.domainId) {
+            return AuthResult.Unauthentic
+        }
+        return verifyWithMac(token) { secret, frame, bucket -> challengeTokenMac(secret, challenge, frame, bucket) }
+    }
+
+    private suspend fun verifyWithMac(
+        token: Frame,
+        computeMac: (ByteArray, Frame, Long) -> ByteArray,
+    ): AuthResult {
         val now = clock.seconds()
         val body = TokenBody.parse(token)
         val currentBucket = TimeWindow.bucketAt(now)
@@ -67,7 +83,7 @@ public class TokenVerifier(
         // covers the full bucket, so a token from an earlier wrap of the window byte fails it.
         val bucket = TimeWindow.reconstruct(body.window, currentBucket, LOOKUP_BUCKETS)
             ?: return AuthResult.Unauthentic
-        val key = findKey(token, body, bucket, now) ?: return AuthResult.Unauthentic
+        val key = findKey(token, body, bucket, now, computeMac) ?: return AuthResult.Unauthentic
 
         val status = try {
             val policy = config.redemptionPolicy
@@ -125,10 +141,16 @@ public class TokenVerifier(
         awaitingAck.clear()
     }
 
-    private fun findKey(token: Frame, body: TokenBody, bucket: Long, now: Long): TokenKey? {
+    private fun findKey(
+        token: Frame,
+        body: TokenBody,
+        bucket: Long,
+        now: Long,
+        computeMac: (ByteArray, Frame, Long) -> ByteArray,
+    ): TokenKey? {
         var match: TokenKey? = null
         for (key in keys.keysFor(purpose, token.domainId, body.subjectId, now)) {
-            val computed = key.use { tokenMac(it, token, bucket) }
+            val computed = key.use { computeMac(it, token, bucket) }
             val eq = MessageDigest.isEqual(computed, body.mac)
             if (match == null && eq) match = key else key.close()
         }

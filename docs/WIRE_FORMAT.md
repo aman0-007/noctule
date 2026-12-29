@@ -53,6 +53,34 @@ the other one uses unrelated keys.
 | token frame | `441234c00102030405abdeadbeef0b7595f98ca5eb9c14c0` | `441234c00102030405abdeadbeef20a06e67c9abe3f2f7eb` |
 | ACK frame | `481234013e939f543f115d92` | `4812340110c84b0e6a5043a6` |
 
+## Challenge-response (optional)
+
+An opt-in flow uses the existing `CHALLENGE`, `TOKEN` and `ACK` frames:
+
+```
+Responder --- CHALLENGE (12 B) ---> Sender
+Responder <--- TOKEN    (24 B) ---- Sender
+Responder --- ACK       (12 B) ---> Sender
+```
+
+The response token uses a domain-separated MAC label covering the full encoded `CHALLENGE` frame:
+
+```
+challengeTokenMac = HMAC-SHA256(key, "sonic/v1/token-challenge" || challengeFrame[0..11] || tokenFrame[0..2] || bucket:u64 || tokenFrame[4..13])[0..7]
+```
+
+`ackMac` is unchanged and covers the full encoded response token frame. Because the MAC label differs,
+pre-recorded regular tokens cannot satisfy a challenge and challenge responses are rejected by regular
+verifiers.
+
+With the same test inputs above and `challengeNonce = a1b2c3d4e5f607`
+(`challengeFrame = 4c1234a1b2c3d4e5f607982e`):
+
+| | Ticket | Broadcast |
+|---|---|---|
+| challenge token frame | `441234c00102030405abdeadbeef479ab573d6615ba74e49` | `441234c00102030405abdeadbeefc176fae087e8e1f533f5` |
+| ACK frame | `4812340169594b1b8799441b` | `48123401fe28666ec8084673` |
+
 ## Token lifecycle at a validator
 
 | When the token arrives | Answer |

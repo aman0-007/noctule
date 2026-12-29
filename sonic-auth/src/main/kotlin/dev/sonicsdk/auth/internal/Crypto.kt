@@ -69,6 +69,26 @@ internal fun tokenMac(key: ByteArray, token: Frame, bucket: Long): ByteArray {
     return digest.copyOf(TokenBody.MAC_BYTES).also { digest.fill(0) }
 }
 
+internal fun challengeTokenMac(key: ByteArray, challenge: Frame, token: Frame, bucket: Long): ByteArray {
+    val challengeBytes = challenge.encode()
+    val tokenBytes = token.encode()
+    val fullBucket = ByteArray(Long.SIZE_BYTES)
+    for (i in 0 until Long.SIZE_BYTES) {
+        fullBucket[i] = (bucket ushr (8 * (Long.SIZE_BYTES - 1 - i))).toByte()
+    }
+    val digest = hmac().run {
+        init(SecretKeySpec(key, "HmacSHA256"))
+        update(CHALLENGE_TOKEN_LABEL)
+        update(challengeBytes)
+        update(tokenBytes, 0, 3)
+        update(fullBucket)
+        update(tokenBytes, 4, 10)
+        doFinal()
+    }
+    fullBucket.fill(0)
+    return digest.copyOf(TokenBody.MAC_BYTES).also { digest.fill(0) }
+}
+
 internal fun ackMac(key: ByteArray, token: Frame, status: AckStatus): ByteArray {
     val ackBytes = AckBody(status, EMPTY_ACK_MAC).toFrame(token.domainId).encode()
     val digest = hmac().run {
@@ -83,4 +103,5 @@ internal fun ackMac(key: ByteArray, token: Frame, status: AckStatus): ByteArray 
 
 private val EMPTY_ACK_MAC = ByteArray(AckBody.MAC_BYTES)
 private val TOKEN_LABEL = "sonic/v1/token".toByteArray(Charsets.US_ASCII)
+private val CHALLENGE_TOKEN_LABEL = "sonic/v1/token-challenge".toByteArray(Charsets.US_ASCII)
 private val ACK_LABEL = "sonic/v1/ack".toByteArray(Charsets.US_ASCII)

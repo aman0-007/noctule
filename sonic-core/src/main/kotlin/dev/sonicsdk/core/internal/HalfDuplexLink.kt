@@ -12,6 +12,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.SelectClause1
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
@@ -44,6 +45,20 @@ internal class HalfDuplexLink private constructor(
     )
     private var deafUntil: Long? = null
 
+    /** Raw select clause for callers multiplexing audio with other signals; filter via [filterClean]. */
+    val onRawReceive: SelectClause1<PcmChunk> get() = chunks.onReceive
+
+    /** Returns null if [chunk] falls inside our own transmission's self-echo tail. */
+    fun filterClean(chunk: PcmChunk): ReceivedChunk? {
+        val limit = deafUntil
+        // Subtract rather than compare: nanoTime may be negative or wrap.
+        return if (limit == null || chunk.captureNanos - limit >= 0) {
+            ReceivedChunk(chunk, dropped.getAndSet(false))
+        } else {
+            null
+        }
+    }
+
     /** Next chunk not contaminated by our own transmission. */
     suspend fun receive(): PcmChunk = receiveTracked().chunk
 
@@ -52,12 +67,7 @@ internal class HalfDuplexLink private constructor(
         while (true) {
             // A buffered receive() does not check for cancellation by itself.
             currentCoroutineContext().ensureActive()
-            val chunk = chunks.receive()
-            val limit = deafUntil
-            // Subtract rather than compare: nanoTime may be negative or wrap.
-            if (limit == null || chunk.captureNanos - limit >= 0) {
-                return ReceivedChunk(chunk, dropped.getAndSet(false))
-            }
+            filterClean(chunks.receive())?.let { return it }
         }
     }
 

@@ -36,6 +36,17 @@ internal class SlidingWindowCache<K : Any, V : Any>(
         entries[key] = Entry(value, clock.nanos())
     }
 
+    fun remove(key: K): V? {
+        evictExpired()
+        return entries.remove(key)?.value
+    }
+
+    /** Unexpired values, newest first. */
+    fun valuesSnapshot(): List<V> {
+        evictExpired()
+        return entries.values.map { it.value }.asReversed()
+    }
+
     private fun evictExpired() {
         val now = clock.nanos()
         val iterator = entries.values.iterator()
