@@ -22,54 +22,187 @@ internal val burstAttributes: AudioAttributes = AudioAttributes.Builder()
     }
     .build()
 
+private class OpenedTrack(
+    val track: AudioTrack,
+    val spec: OutputSpec,
+    val floatData: FloatArray?,
+    val pcm16Data: ShortArray?,
+    val totalSamples: Int,
+    val bufferFrames: Int,
+)
+
 /**
- * A static track: the whole burst is in memory before it starts, so a scheduling hiccup in our
- * process cannot put a gap in it.
+ * Plays a burst, preferring a static track (the whole burst in memory before it starts) and
+ * falling back across performance modes, encodings, and streaming mode when the device rejects it.
  */
 internal class AndroidBurstTrack(pcm: FloatArray, preferredDevice: AudioDeviceInfo?) : BurstTrack {
     private val track: AudioTrack
+    private val isStream: Boolean
+    private val floatData: FloatArray?
+    private val pcm16Data: ShortArray?
+    private val totalSamples: Int
+    private val bufferFrames: Int
     private val scratch = AudioTimestamp()
+    private var streamOffset = 0
+    private var writerThread: Thread? = null
     private var released = false
 
     init {
         // Trailing silence keeps the position moving until the last real sample is out.
         val padded = pcm.copyOf(pcm.size + AndroidPcmPort.SAMPLE_RATE_HZ / 5)
-        track = try {
+        var lazyPcm16: ShortArray? = null
+        val failures = mutableListOf<String>()
+        var opened: OpenedTrack? = null
+
+        for (spec in outputCandidates()) {
+            val pcm16 = if (spec.encoding == OutputEncoding.PCM_16BIT) {
+                lazyPcm16 ?: floatsToPcm16(padded).also { lazyPcm16 = it }
+            } else {
+                null
+            }
+            val result = tryOpen(spec, padded, pcm16)
+            opened = result.getOrElse { error ->
+                failures.add("${spec.label}:${error.message ?: error::class.java.simpleName}")
+                null
+            }
+            if (opened != null) break
+        }
+
+        val ready = opened ?: throw AudioProblemException(
+            AudioProblem.SpeakerUnavailable(
+                "AudioTrack failed to initialize (frames=${padded.size}, tried ${failures.joinToString("; ")})",
+            ),
+        )
+        track = ready.track
+        isStream = ready.spec.transfer == OutputTransfer.STREAM
+        floatData = ready.floatData
+        pcm16Data = ready.pcm16Data
+        totalSamples = ready.totalSamples
+        bufferFrames = ready.bufferFrames
+        if (preferredDevice != null) track.preferredDevice = preferredDevice
+    }
+
+    private fun tryOpen(spec: OutputSpec, padded: FloatArray, pcm16: ShortArray?): Result<OpenedTrack> {
+        val sampleRate = AndroidPcmPort.SAMPLE_RATE_HZ
+        val encoding = if (spec.encoding == OutputEncoding.PCM_FLOAT) {
+            AudioFormat.ENCODING_PCM_FLOAT
+        } else {
+            AudioFormat.ENCODING_PCM_16BIT
+        }
+        val bytesPerFrame = if (spec.encoding == OutputEncoding.PCM_FLOAT) Float.SIZE_BYTES else Short.SIZE_BYTES
+        val transferMode = if (spec.transfer == OutputTransfer.STATIC) {
+            AudioTrack.MODE_STATIC
+        } else {
+            AudioTrack.MODE_STREAM
+        }
+        val perfMode = if (spec.performance == OutputPerformance.LOW_LATENCY) {
+            AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
+        } else {
+            AudioTrack.PERFORMANCE_MODE_NONE
+        }
+        val bufferBytes = if (spec.transfer == OutputTransfer.STATIC) {
+            padded.size * bytesPerFrame
+        } else {
+            val minBytes = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, encoding)
+            if (minBytes <= 0) return Result.failure(IllegalStateException("minBuf=$minBytes"))
+            val oneSecondBytes = sampleRate * bytesPerFrame
+            val desired = maxOf(minBytes * 2, minOf(padded.size * bytesPerFrame, oneSecondBytes))
+            desired - (desired % bytesPerFrame)
+        }
+
+        val candidate = try {
             AudioTrack.Builder()
                 .setAudioAttributes(burstAttributes)
                 .setAudioFormat(
                     AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                        .setSampleRate(AndroidPcmPort.SAMPLE_RATE_HZ)
+                        .setEncoding(encoding)
+                        .setSampleRate(sampleRate)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build(),
                 )
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                .setBufferSizeInBytes(padded.size * Float.SIZE_BYTES)
+                .setTransferMode(transferMode)
+                .setPerformanceMode(perfMode)
+                .setBufferSizeInBytes(bufferBytes)
                 .build()
         } catch (e: RuntimeException) {
-            throw AudioProblemException(AudioProblem.SpeakerUnavailable("AudioTrack could not be created"), e)
+            return Result.failure(IllegalStateException(e.message ?: e::class.java.simpleName))
         }
-        if (track.state != AudioTrack.STATE_INITIALIZED) {
-            track.release()
-            throw AudioProblemException(AudioProblem.SpeakerUnavailable("AudioTrack failed to initialize"))
+
+        if (candidate.state != AudioTrack.STATE_INITIALIZED) {
+            val state = candidate.state
+            candidate.release()
+            return Result.failure(IllegalStateException("state=$state,bytes=$bufferBytes"))
         }
-        val written = track.write(padded, 0, padded.size, AudioTrack.WRITE_BLOCKING)
-        if (written != padded.size) {
-            track.release()
-            throw AudioProblemException(AudioProblem.SpeakerUnavailable("AudioTrack accepted $written of ${padded.size}"))
+
+        if (spec.transfer == OutputTransfer.STATIC) {
+            val written = if (pcm16 != null) {
+                candidate.write(pcm16, 0, pcm16.size, AudioTrack.WRITE_BLOCKING)
+            } else {
+                candidate.write(padded, 0, padded.size, AudioTrack.WRITE_BLOCKING)
+            }
+            if (written != padded.size) {
+                candidate.release()
+                return Result.failure(IllegalStateException("wrote=$written/${padded.size}"))
+            }
         }
-        if (preferredDevice != null) track.preferredDevice = preferredDevice
+
+        return Result.success(
+            OpenedTrack(
+                track = candidate,
+                spec = spec,
+                floatData = if (pcm16 == null) padded else null,
+                pcm16Data = pcm16,
+                totalSamples = padded.size,
+                bufferFrames = bufferBytes / bytesPerFrame,
+            ),
+        )
     }
 
     @Synchronized
     override fun start() {
+        if (released) return
+        if (isStream) {
+            // Pre-fill the buffer without blocking so playback starts cleanly with zero underrun.
+            val written = writeChunkLocked(minOf(totalSamples, bufferFrames))
+            if (written > 0) streamOffset += written
+        }
         try {
-            if (!released) track.play()
+            track.play()
         } catch (e: IllegalStateException) {
             throw AudioProblemException(AudioProblem.SpeakerUnavailable("AudioTrack could not start"), e)
         }
+        if (isStream && streamOffset < totalSamples) {
+            writerThread = Thread(::pumpStream, "sonic-audio-writer").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    private fun pumpStream() {
+        while (true) {
+            val written = synchronized(this) {
+                if (released || streamOffset >= totalSamples) return
+                val count = minOf(STREAM_CHUNK_FRAMES, totalSamples - streamOffset)
+                val result = writeChunkLocked(count)
+                if (result > 0) streamOffset += result
+                result
+            }
+            if (written < 0) return
+            if (written == 0) {
+                try {
+                    Thread.sleep(STREAM_POLL_MS)
+                } catch (_: InterruptedException) {
+                    return
+                }
+            }
+        }
+    }
+
+    private fun writeChunkLocked(count: Int): Int = when {
+        pcm16Data != null -> track.write(pcm16Data, streamOffset, count, AudioTrack.WRITE_NON_BLOCKING)
+        floatData != null -> track.write(floatData, streamOffset, count, AudioTrack.WRITE_NON_BLOCKING)
+        else -> 0
     }
 
     override val headFrames: Long
@@ -85,14 +218,26 @@ internal class AndroidBurstTrack(pcm: FloatArray, preferredDevice: AudioDeviceIn
     @Synchronized
     override fun silence() {
         // pause() cuts sound immediately; stop() would let some tracks play out.
-        if (!released) runCatching { track.pause() }
+        if (!released) {
+            runCatching {
+                track.pause()
+                if (isStream) track.flush()
+            }
+        }
     }
 
     @Synchronized
     override fun release() {
         if (released) return
         released = true
+        writerThread?.interrupt()
+        writerThread = null
         track.release()
+    }
+
+    private companion object {
+        const val STREAM_CHUNK_FRAMES = 4096
+        const val STREAM_POLL_MS = 5L
     }
 }
 

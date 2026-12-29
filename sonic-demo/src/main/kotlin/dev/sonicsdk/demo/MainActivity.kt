@@ -378,7 +378,27 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT),
         )
         val spinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
+            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    super.getView(position, convertView, parent).also { view ->
+                        (view as? TextView)?.apply {
+                            setTextColor(Color.WHITE)
+                            textSize = 13f
+                            setPadding(dp(4), dp(8), dp(4), dp(8))
+                        }
+                    }
+
+                override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    super.getDropDownView(position, convertView, parent).also { view ->
+                        view.setBackgroundColor(Color.parseColor("#1E293B"))
+                        (view as? TextView)?.apply {
+                            setTextColor(Color.WHITE)
+                            textSize = 14f
+                            setPadding(dp(12), dp(12), dp(12), dp(12))
+                        }
+                    }
+            }
+            setPopupBackgroundDrawable(pill("#1E293B"))
             setSelection(initial)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
