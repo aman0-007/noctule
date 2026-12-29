@@ -61,10 +61,15 @@ public class InMemoryReplayStore(private val keepUntilSynced: Boolean = false) :
     private class Entry(val redemption: Redemption, var synced: Boolean = false)
 
     private val entries = LinkedHashMap<RedemptionId, Entry>()
+    private val subjectCounts = HashMap<Long, Int>()
+    private val unsyncedEntries = HashMap<RedemptionId, Redemption>()
 
     override suspend fun redeem(redemption: Redemption, policy: RedemptionPolicy): Boolean = synchronized(entries) {
         if (isUsed(redemption.id, policy)) return false
         entries[redemption.id] = Entry(redemption)
+        unsyncedEntries[redemption.id] = redemption
+        val sk = subjectKey(redemption.id)
+        subjectCounts[sk] = (subjectCounts[sk] ?: 0) + 1
         true
     }
 
@@ -72,21 +77,58 @@ public class InMemoryReplayStore(private val keepUntilSynced: Boolean = false) :
         synchronized(entries) { isUsed(id, policy) }
 
     private fun isUsed(id: RedemptionId, policy: RedemptionPolicy) = when (policy) {
-        RedemptionPolicy.SingleUse -> entries.keys.any { it.domainId == id.domainId && it.subjectId == id.subjectId }
+        RedemptionPolicy.SingleUse -> (subjectCounts[subjectKey(id)] ?: 0) > 0
         RedemptionPolicy.MultiUse -> id in entries
     }
 
     override suspend fun prune(expiredBefore: Long): Int = synchronized(entries) {
-        val before = entries.size
-        entries.values.removeAll { it.redemption.expiresAt < expiredBefore && (it.synced || !keepUntilSynced) }
-        before - entries.size
+        var removed = 0
+        val iterator = entries.entries.iterator()
+        while (iterator.hasNext()) {
+            val (id, entry) = iterator.next()
+            if (entry.redemption.expiresAt < expiredBefore && (entry.synced || !keepUntilSynced)) {
+                iterator.remove()
+                unsyncedEntries.remove(id)
+                val sk = subjectKey(id)
+                val remaining = (subjectCounts[sk] ?: 1) - 1
+                if (remaining <= 0) subjectCounts.remove(sk) else subjectCounts[sk] = remaining
+                removed++
+            }
+        }
+        removed
     }
 
     override suspend fun unsynced(limit: Int): List<Redemption> = synchronized(entries) {
-        entries.values.filter { !it.synced }.map { it.redemption }.sortedBy { it.redeemedAt }.take(limit)
+        require(limit >= 0) { "limit must not be negative: $limit" }
+        if (limit == 0 || unsyncedEntries.isEmpty()) return emptyList()
+        val heap = java.util.PriorityQueue<Redemption>(
+            minOf(limit, unsyncedEntries.size),
+            Comparator { a, b -> b.redeemedAt.compareTo(a.redeemedAt) },
+        )
+        var maxInHeap = Long.MIN_VALUE
+        for (redemption in unsyncedEntries.values) {
+            if (heap.size < limit) {
+                heap.add(redemption)
+                if (redemption.redeemedAt > maxInHeap) maxInHeap = redemption.redeemedAt
+            } else if (redemption.redeemedAt < maxInHeap) {
+                heap.poll()
+                heap.add(redemption)
+                maxInHeap = heap.peek()?.redeemedAt ?: Long.MIN_VALUE
+            }
+        }
+        val out = ArrayList<Redemption>(heap.size)
+        while (heap.isNotEmpty()) out.add(heap.poll()!!)
+        out.reverse()
+        out
     }
 
     override suspend fun markSynced(ids: Collection<RedemptionId>): Unit = synchronized(entries) {
-        for (id in ids) entries[id]?.synced = true
+        for (id in ids) {
+            entries[id]?.synced = true
+            unsyncedEntries.remove(id)
+        }
     }
+
+    private fun subjectKey(id: RedemptionId): Long =
+        (id.domainId.toLong() shl 48) or (id.subjectId and 0xFFFF_FFFF_FFFFL)
 }

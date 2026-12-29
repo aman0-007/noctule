@@ -97,6 +97,14 @@ public class IssuerKey(
     @Synchronized
     public fun derive(purpose: TokenPurpose, subjectId: Long): TokenKey {
         check(!closed) { "Key is closed" }
+        return deriveLocked(purpose, subjectId)
+    }
+
+    @Synchronized
+    internal fun deriveOrNull(purpose: TokenPurpose, subjectId: Long): TokenKey? =
+        if (closed) null else deriveLocked(purpose, subjectId)
+
+    private fun deriveLocked(purpose: TokenPurpose, subjectId: Long): TokenKey {
         requireScope(domainId, subjectId)
         val scope = ByteBuffer.allocate(8).putShort(domainId.toShort())
             .putShort((subjectId ushr 32).toShort()).putInt(subjectId.toInt()).array()
@@ -130,9 +138,20 @@ public class IssuerKeyRing(keys: Collection<IssuerKey>) : KeySource, AutoCloseab
     }
 
     @Synchronized
-    override fun keysFor(purpose: TokenPurpose, domainId: Int, subjectId: Long, epochSeconds: Long): List<TokenKey> =
-        keys.filter { it.domainId == domainId && epochSeconds in it.validFrom until it.validUntil }
-            .map { it.derive(purpose, subjectId) }
+    override fun keysFor(purpose: TokenPurpose, domainId: Int, subjectId: Long, epochSeconds: Long): List<TokenKey> {
+        val derived = ArrayList<TokenKey>(keys.size)
+        try {
+            for (key in keys) {
+                if (key.domainId == domainId && epochSeconds in key.validFrom until key.validUntil) {
+                    key.deriveOrNull(purpose, subjectId)?.let { derived += it }
+                }
+            }
+            return derived
+        } catch (t: Throwable) {
+            derived.forEach(TokenKey::close)
+            throw t
+        }
+    }
 
     override fun close(): Unit = replace(emptyList())
 }

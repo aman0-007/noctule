@@ -18,30 +18,37 @@ internal class ListenBeforeTalk(
     private val sampleRateHz: Int,
     private val random: Random,
 ) {
+    init {
+        require(sampleRateHz > 0) { "sampleRateHz must be positive: $sampleRateHz" }
+    }
+
     /**
      * Returns false if the channel never became free in time.
      * @throws SonicAudioException if the microphone delivered nothing, which is not a busy channel
      */
     suspend fun awaitFreeChannel(link: HalfDuplexLink, attempt: Int): Boolean {
+        require(attempt >= 1) { "attempt must be at least 1: $attempt" }
         var heardAnything = false
         val free = withTimeoutOrNull(config.maxChannelWait) {
             var slots = config.initialBackoffSlots
             repeat(attempt - 1) { slots = widen(slots) }
             var required = quietTime(slots)
-            var quiet = Duration.ZERO
+            var quietSamples = 0L
             var wasBusy = false
-            while (quiet < required) {
-                val chunk = link.receive()
+            while (quietDuration(quietSamples) < required) {
+                val received = link.receiveTracked()
+                val chunk = received.chunk
                 heardAnything = true
+                if (received.discontinuous) quietSamples = 0L
                 val busy = sensor.process(chunk.samples, chunk.length).busy
                 if (busy) {
-                    quiet = Duration.ZERO
+                    quietSamples = 0L
                     if (!wasBusy) {
                         slots = widen(slots)
                         required = quietTime(slots)
                     }
                 } else {
-                    quiet += (chunk.length * 1_000_000_000L / sampleRateHz).nanoseconds
+                    quietSamples += chunk.length
                 }
                 wasBusy = busy
             }
@@ -51,7 +58,13 @@ internal class ListenBeforeTalk(
         return free
     }
 
-    private fun widen(slots: Int) = (slots * 2).coerceAtMost(config.maxBackoffSlots)
+    private fun quietDuration(samples: Long): Duration {
+        val seconds = samples / sampleRateHz
+        val rem = samples % sampleRateHz
+        return (seconds * 1_000_000_000L + rem * 1_000_000_000L / sampleRateHz).nanoseconds
+    }
+
+    private fun widen(slots: Int) = (slots.toLong() * 2L).coerceAtMost(config.maxBackoffSlots.toLong()).toInt()
 
     private fun quietTime(slots: Int) = config.timing.idleGuard + config.backoffSlot * random.nextInt(slots)
 }

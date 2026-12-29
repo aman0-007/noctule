@@ -47,12 +47,17 @@ public class TokenVerifier(
     private val config: VerifierConfig = VerifierConfig(),
     private val clock: EpochClock = EpochClock.SYSTEM,
 ) : FrameAuthenticator, AutoCloseable {
+    private class PendingKey(val key: TokenKey, var refs: Int = 1, var activeAcks: Int = 0, var evicted: Boolean = false)
+
     /**
      * Keys of verified tokens that still need an ACK. Kept rather than looked up again, because the
-     * issuer key may be rotated out between the two calls.
+     * issuer key may be rotated out between the two calls. Reference-counted so overlapping calls
+     * for the same token do not close each other's key.
      */
-    private val awaitingAck = LinkedHashMap<Frame, TokenKey>()
+    private val awaitingAck = LinkedHashMap<Frame, PendingKey>()
     private var nextPruneAt = Long.MIN_VALUE
+    private var lastPruneCheckAt = Long.MIN_VALUE
+    private var pruning = false
 
     override suspend fun verify(token: Frame): AuthResult {
         val now = clock.seconds()
@@ -89,11 +94,23 @@ public class TokenVerifier(
 
     /** Call once after each [verify] that returned [AuthResult.Authentic]. */
     override suspend fun createAck(token: Frame, status: AckStatus): Frame {
-        val key = synchronized(awaitingAck) { awaitingAck.remove(token) }
-        checkNotNull(key) { "Token was not verified, or was already acknowledged" }
-        val mac = key.use { ackMac(it, token, status) }
-        key.close()
-        return AckBody(status, mac).toFrame(token.domainId)
+        val entry = synchronized(awaitingAck) {
+            val pending = awaitingAck[token] ?: return@synchronized null
+            pending.activeAcks++
+            if (--pending.refs <= 0) awaitingAck.remove(token)
+            pending
+        }
+        checkNotNull(entry) { "Token was not verified, or was already acknowledged" }
+        return try {
+            val mac = entry.key.use { ackMac(it, token, status) }
+            AckBody(status, mac).toFrame(token.domainId)
+        } finally {
+            val closeNow = synchronized(awaitingAck) {
+                entry.activeAcks--
+                entry.activeAcks == 0 && (entry.refs <= 0 || entry.evicted)
+            }
+            if (closeNow) entry.key.close()
+        }
     }
 
     /** A verifier never sends tokens, so no ACK is meant for it. */
@@ -101,32 +118,64 @@ public class TokenVerifier(
 
     /** Wipes keys kept for ACKs. Does not close the key source or the store. */
     override fun close(): Unit = synchronized(awaitingAck) {
-        awaitingAck.values.forEach(TokenKey::close)
+        awaitingAck.values.forEach {
+            it.evicted = true
+            if (it.activeAcks == 0) it.key.close()
+        }
         awaitingAck.clear()
     }
 
     private fun findKey(token: Frame, body: TokenBody, bucket: Long, now: Long): TokenKey? {
         var match: TokenKey? = null
         for (key in keys.keysFor(purpose, token.domainId, body.subjectId, now)) {
-            val matches = match == null && MessageDigest.isEqual(key.use { tokenMac(it, token, bucket) }, body.mac)
-            if (matches) match = key else key.close()
+            val computed = key.use { tokenMac(it, token, bucket) }
+            val eq = MessageDigest.isEqual(computed, body.mac)
+            if (match == null && eq) match = key else key.close()
         }
         return match
     }
 
     private fun remember(token: Frame, key: TokenKey) = synchronized(awaitingAck) {
-        awaitingAck.remove(token)?.close()
+        val existing = awaitingAck[token]
+        if (existing != null) {
+            existing.refs++
+            key.close()
+            // Move to end so iteration order stays oldest-first.
+            awaitingAck.remove(token)
+            awaitingAck[token] = existing
+            return
+        }
         // Listeners that never acknowledge would otherwise collect keys forever.
-        if (awaitingAck.size >= MAX_AWAITING_ACK) awaitingAck.remove(awaitingAck.keys.first())?.close()
-        awaitingAck[token] = key
+        if (awaitingAck.size >= MAX_AWAITING_ACK) {
+            awaitingAck.remove(awaitingAck.keys.first())?.let { oldest ->
+                oldest.evicted = true
+                if (oldest.activeAcks == 0) oldest.key.close()
+            }
+        }
+        awaitingAck[token] = PendingKey(key)
     }
 
     private suspend fun pruneIfDue(now: Long) {
-        synchronized(this) {
-            if (now < nextPruneAt) return
-            nextPruneAt = now + PRUNE_INTERVAL_SECONDS
+        if (!config.retention.isFinite()) return
+        val shouldPrune = synchronized(this) {
+            if (pruning) return@synchronized false
+            if (now < lastPruneCheckAt) nextPruneAt = Long.MIN_VALUE
+            lastPruneCheckAt = now
+            if (now < nextPruneAt) return@synchronized false
+            pruning = true
+            true
         }
-        store.prune(expiredBefore = now - config.retention.inWholeSeconds)
+        if (!shouldPrune) return
+        val retentionSeconds = config.retention.inWholeSeconds
+        val expiredBefore = if (now < Long.MIN_VALUE + retentionSeconds) Long.MIN_VALUE else now - retentionSeconds
+        try {
+            store.prune(expiredBefore = expiredBefore)
+            synchronized(this) {
+                nextPruneAt = if (now > Long.MAX_VALUE - PRUNE_INTERVAL_SECONDS) Long.MAX_VALUE else now + PRUNE_INTERVAL_SECONDS
+            }
+        } finally {
+            synchronized(this) { pruning = false }
+        }
     }
 
     private companion object {

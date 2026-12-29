@@ -16,14 +16,19 @@ import dev.sonicsdk.core.audio.MonotonicClock
 import dev.sonicsdk.core.audio.PcmChunk
 import dev.sonicsdk.core.audio.PcmPort
 import dev.sonicsdk.core.modem.ModemProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -43,7 +48,9 @@ public data class AudioConfig(
 ) {
     init {
         require(targetVolume == null || targetVolume in 0f..1f) { "targetVolume must be in 0..1" }
-        require(!fallbackOutputLatency.isNegative()) { "fallbackOutputLatency must not be negative" }
+        require(fallbackOutputLatency.isFinite() && !fallbackOutputLatency.isNegative()) {
+            "fallbackOutputLatency must be finite and non-negative"
+        }
     }
 }
 
@@ -64,19 +71,23 @@ public data class AudioDiagnostics(
 )
 
 /**
- * [PcmPort] on `AudioRecord` and `AudioTrack`, at 48 kHz mono float. Use one per app.
+ * [PcmPort] on `AudioRecord` and `AudioTrack`, at 48 kHz mono float. Use one per app and [close]
+ * it when done so any deferred volume-restoration callback is unregistered.
  *
  * Failures are [AudioProblemException]s. `sonic-core` wraps them in `FailureReason.AudioUnavailable`,
  * from which [audioProblem] recovers the reason.
  */
-public class AndroidPcmPort(context: Context, private val config: AudioConfig = AudioConfig()) : PcmPort {
+public class AndroidPcmPort(context: Context, private val config: AudioConfig = AudioConfig()) : PcmPort, AutoCloseable {
     private val appContext = context.applicationContext
-    private val audioManager = appContext.getSystemService(AudioManager::class.java)
+    private val audioManager = checkNotNull(appContext.getSystemService(AudioManager::class.java)) {
+        "AudioManager system service unavailable"
+    }
     private val clock = MonotonicClock.SYSTEM
     private val routes = AndroidRouteSource(appContext, audioManager)
     private val volumeControl = AndroidVolumeControl(audioManager, routes)
     private val _diagnostics = MutableStateFlow(AudioDiagnostics())
     private val _channel = MutableStateFlow<ChannelState?>(null)
+    private val capturing = Mutex()
 
     private val player = BurstPlayer(
         sampleRateHz = SAMPLE_RATE_HZ,
@@ -105,7 +116,7 @@ public class AndroidPcmPort(context: Context, private val config: AudioConfig = 
 
     /**
      * What the microphone hears in the modem's band, for UI feedback. Updates while [input] is
-     * collected, and pauses during our own bursts.
+     * collected and observed, and pauses during our own bursts and their echo tail.
      */
     public val channel: StateFlow<ChannelState?> = _channel.asStateFlow()
 
@@ -122,24 +133,31 @@ public class AndroidPcmPort(context: Context, private val config: AudioConfig = 
     }
 
     override val input: Flow<PcmChunk> = flow {
-        preflight()?.let { throw AudioProblemException(it) }
-        val sensor = UltrasonicChannelSensor(SensorConfig.forProfile(config.telemetryProfile))
-        val microphone = Microphone(audioManager, SAMPLE_RATE_HZ, clock) { change -> _diagnostics.update(change) }
+        check(capturing.tryLock()) { "Microphone is already being captured" }
         try {
+            preflight()?.let { throw AudioProblemException(it) }
+            val sensor = UltrasonicChannelSensor(SensorConfig.forProfile(config.telemetryProfile))
+            val microphone = Microphone(audioManager, SAMPLE_RATE_HZ, clock) { change -> _diagnostics.update(change) }
             microphone.capture { chunk ->
-                if (!player.isPlaying) _channel.value = sensor.process(chunk.samples, chunk.length)
+                if (_channel.subscriptionCount.value > 0 && !player.isPlayingOrCoolingDown(ECHO_COOLDOWN_NANOS)) {
+                    _channel.value = sensor.process(chunk.samples, chunk.length)
+                }
                 emit(chunk)
             }
         } finally {
             _channel.value = null
+            capturing.unlock()
         }
-    }
+    }.buffer(Channel.RENDEZVOUS).flowOn(Dispatchers.Default)
 
     override suspend fun play(pcm: FloatArray): Unit = player.play(pcm)
 
     override suspend fun stop(): Unit = player.stop()
 
+    override fun close(): Unit = player.close()
+
     internal companion object {
         const val SAMPLE_RATE_HZ = 48_000
+        const val ECHO_COOLDOWN_NANOS = 120_000_000L
     }
 }

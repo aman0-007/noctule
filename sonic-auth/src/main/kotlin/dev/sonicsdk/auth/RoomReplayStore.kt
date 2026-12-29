@@ -11,6 +11,10 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 
 /**
  * A ledger that survives restarts. Use one per database file and app process, and [close] it when
@@ -26,8 +30,16 @@ public class RoomReplayStore(
     private val keepUntilSynced: Boolean = true,
 ) : ReplayStore, AutoCloseable {
     private val database = Room.databaseBuilder(context.applicationContext, ReplayDatabase::class.java, databaseName)
-        // Write-ahead logging may lose the last commits in a power cut, which would allow a replay.
-        .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+        // WAL with synchronous=FULL fsyncs every commit across power cuts while avoiding TRUNCATE's
+        // reader/writer blocking and extra journal overhead.
+        .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+        .addCallback(
+            object : RoomDatabase.Callback() {
+                override fun onOpen(connection: SQLiteConnection) {
+                    connection.execSQL("PRAGMA synchronous = FULL")
+                }
+            },
+        )
         .build()
     private val dao = database.redemptions()
 
@@ -46,9 +58,28 @@ public class RoomReplayStore(
 
     override suspend fun prune(expiredBefore: Long): Int = dao.prune(expiredBefore, includeUnsynced = !keepUntilSynced)
 
-    override suspend fun unsynced(limit: Int): List<Redemption> = dao.unsynced(limit).map { it.toRedemption() }
+    override suspend fun unsynced(limit: Int): List<Redemption> {
+        require(limit >= 0) { "limit must not be negative: $limit" }
+        if (limit == 0) return emptyList()
+        return dao.unsynced(limit).map { it.toRedemption() }
+    }
 
-    override suspend fun markSynced(ids: Collection<RedemptionId>): Unit = dao.markAllSynced(ids)
+    override suspend fun markSynced(ids: Collection<RedemptionId>) {
+        if (ids.isEmpty()) return
+        database.useWriterConnection { transactor ->
+            transactor.immediateTransaction {
+                usePrepared("UPDATE redemptions SET synced = 1 WHERE domainId = ? AND subjectId = ? AND nonce = ?") { stmt ->
+                    for (id in ids) {
+                        stmt.reset()
+                        stmt.bindLong(1, id.domainId.toLong())
+                        stmt.bindLong(2, id.subjectId)
+                        stmt.bindLong(3, id.nonce.toLong())
+                        stmt.step()
+                    }
+                }
+            }
+        }
+    }
 
     override fun close(): Unit = database.close()
 
@@ -101,7 +132,7 @@ internal abstract class RedemptionDao {
     @Query("DELETE FROM redemptions WHERE expiresAt < :expiredBefore AND (synced OR :includeUnsynced)")
     abstract suspend fun prune(expiredBefore: Long, includeUnsynced: Boolean): Int
 
-    @Query("SELECT * FROM redemptions WHERE NOT synced ORDER BY redeemedAt LIMIT :limit")
+    @Query("SELECT * FROM redemptions WHERE synced = 0 ORDER BY redeemedAt LIMIT :limit")
     abstract suspend fun unsynced(limit: Int): List<RedemptionEntity>
 
     @Query("UPDATE redemptions SET synced = 1 WHERE domainId = :domainId AND subjectId = :subjectId AND nonce = :nonce")

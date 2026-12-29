@@ -21,16 +21,31 @@ public data class SensorConfig(
     val minimumLevelDb: Float = -90f,
 ) {
     init {
+        require(sampleRateHz >= MIN_SAMPLE_RATE_HZ) { "sampleRateHz must be at least $MIN_SAMPLE_RATE_HZ: $sampleRateHz" }
         for (band in listOf(signalBandHz, referenceBandHz)) {
             require(!band.isEmpty() && band.first > 0 && band.last < sampleRateHz / 2) { "Unusable band $band" }
+            require(!binsOf(sampleRateHz, band).isEmpty()) { "Band $band is narrower than one FFT bin at $sampleRateHz Hz" }
+        }
+        require(signalBandHz.last < referenceBandHz.first || referenceBandHz.last < signalBandHz.first) {
+            "signalBandHz and referenceBandHz must not overlap"
+        }
+        require(busyAboveDb.isFinite() && idleBelowDb.isFinite() && minimumLevelDb.isFinite()) {
+            "Thresholds must be finite"
         }
         require(idleBelowDb <= busyAboveDb) { "idleBelowDb must not exceed busyAboveDb" }
     }
 
     public companion object {
+        private const val MIN_SAMPLE_RATE_HZ = Spectrum.SIZE / 4
+
         public fun forProfile(profile: ModemProfile): SensorConfig =
             if (profile == ModemProfile.NARROWBAND) SensorConfig(signalBandHz = 15_000..16_500) else SensorConfig()
     }
+}
+
+internal fun binsOf(sampleRateHz: Int, band: IntRange): IntRange {
+    val binHz = sampleRateHz.toDouble() / Spectrum.SIZE
+    return ceil(band.first / binHz).toInt()..floor(band.last / binHz).toInt()
 }
 
 /**
@@ -44,8 +59,8 @@ public data class SensorConfig(
  */
 public class UltrasonicChannelSensor(private val config: SensorConfig = SensorConfig()) : ChannelSensor {
     private val spectrum = Spectrum()
-    private val signalBins = binsOf(config.signalBandHz)
-    private val referenceBins = binsOf(config.referenceBandHz)
+    private val signalBins = binsOf(config.sampleRateHz, config.signalBandHz)
+    private val referenceBins = binsOf(config.sampleRateHz, config.referenceBandHz)
 
     private val frame = FloatArray(Spectrum.SIZE)
     private var filled = 0
@@ -57,8 +72,13 @@ public class UltrasonicChannelSensor(private val config: SensorConfig = SensorCo
 
     private var state = ChannelState(busy = false, bandLevelDb = SILENCE_DB, snrDb = 0f)
 
-    /** Analyses whole frames of 1024 samples. A call that completes none repeats the last state. */
+    /**
+     * Analyses whole frames of 1024 samples. A call that completes none repeats the last state.
+     * If a burst ends inside a multi-frame buffer, the returned [ChannelState.busy] is true while
+     * internal hysteresis tracks the final frame's state.
+     */
     override fun process(pcm: FloatArray, length: Int): ChannelState {
+        require(length in 0..pcm.size) { "length $length exceeds buffer of ${pcm.size}" }
         var offset = 0
         var completed = false
         var anyBusy = false
@@ -81,8 +101,11 @@ public class UltrasonicChannelSensor(private val config: SensorConfig = SensorCo
     private fun analyse(): ChannelState {
         spectrum.load(frame)
         val signal = spectrum.power(signalBins)
+        val reference = spectrum.power(referenceBins)
+        if (!signal.isFinite() || !reference.isFinite()) return state
         // Compare density per bin, because the bands differ in width.
-        val ratio = (signal / signalBins.count() + TINY) / (spectrum.power(referenceBins) / referenceBins.count() + TINY)
+        val ratio = (signal / signalBins.count() + TINY) / (reference / referenceBins.count() + TINY)
+        if (!ratio.isFinite()) return state
         val snrDb = decibels(ratio / background())
         remember(ratio)
 
@@ -92,23 +115,37 @@ public class UltrasonicChannelSensor(private val config: SensorConfig = SensorCo
     }
 
     private fun remember(ratio: Double) {
-        ratios[nextRatio] = ratio
+        if (ratioCount == ratios.size) {
+            val old = ratios[nextRatio]
+            removeSorted(old)
+            ratios[nextRatio] = ratio
+            insertSorted(ratio, ratioCount - 1)
+        } else {
+            ratios[nextRatio] = ratio
+            insertSorted(ratio, ratioCount)
+            ratioCount++
+        }
         nextRatio = (nextRatio + 1) % ratios.size
-        if (ratioCount < ratios.size) ratioCount++
+    }
+
+    private fun removeSorted(value: Double) {
+        var idx = sorted.binarySearch(value, 0, ratioCount)
+        if (idx < 0) idx = -(idx + 1)
+        if (idx < ratioCount - 1) sorted.copyInto(sorted, idx, idx + 1, ratioCount)
+    }
+
+    private fun insertSorted(value: Double, size: Int) {
+        var idx = sorted.binarySearch(value, 0, size)
+        if (idx < 0) idx = -(idx + 1)
+        if (idx < size) sorted.copyInto(sorted, idx + 1, idx, size)
+        sorted[idx] = value
     }
 
     /** The usual signal-to-reference ratio when nobody is transmitting. */
     private fun background(): Double {
         if (ratioCount < MINIMUM_HISTORY) return 1.0
-        ratios.copyInto(sorted, 0, 0, ratioCount)
-        sorted.sort(0, ratioCount)
         val learned = sorted[ratioCount / 10].coerceAtLeast(LOWEST_BACKGROUND)
         return if (ratioCount == ratios.size) learned else minOf(1.0, learned)
-    }
-
-    private fun binsOf(band: IntRange): IntRange {
-        val binHz = config.sampleRateHz.toDouble() / Spectrum.SIZE
-        return ceil(band.first / binHz).toInt()..floor(band.last / binHz).toInt()
     }
 
     private fun decibels(power: Double) = (10 * log10(power)).toFloat()

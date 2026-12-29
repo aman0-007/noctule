@@ -3,6 +3,7 @@
 #include <jni.h>
 
 #include <exception>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -42,16 +43,35 @@ Result guarded(JNIEnv * env, Result onError, Body body) {
     return onError;
 }
 
+void throwIllegalArg(JNIEnv * env, const char * message) {
+    if (!env->ExceptionCheck()) {
+        if (jclass type = env->FindClass("java/lang/IllegalArgumentException")) env->ThrowNew(type, message);
+    }
+}
+
 std::vector<jint> toVector(JNIEnv * env, jintArray array) {
-    std::vector<jint> out(env->GetArrayLength(array));
-    env->GetIntArrayRegion(array, 0, static_cast<jsize>(out.size()), out.data());
+    if (array == nullptr) throw std::invalid_argument("array must not be null");
+    const jsize len = env->GetArrayLength(array);
+    std::vector<jint> out(len);
+    if (len > 0) {
+        env->GetIntArrayRegion(array, 0, len, out.data());
+        if (env->ExceptionCheck()) throw std::runtime_error("failed to read int array");
+    }
     return out;
 }
 
 jfloatArray encode(JNIEnv * env, jobject, jint profile, jbyteArray payload) {
+    if (payload == nullptr) {
+        throwIllegalArg(env, "payload must not be null");
+        return nullptr;
+    }
     return guarded<jfloatArray>(env, nullptr, [&]() -> jfloatArray {
-        std::vector<uint8_t> bytes(env->GetArrayLength(payload));
-        env->GetByteArrayRegion(payload, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte *>(bytes.data()));
+        const jsize len = env->GetArrayLength(payload);
+        std::vector<uint8_t> bytes(len);
+        if (len > 0) {
+            env->GetByteArrayRegion(payload, 0, len, reinterpret_cast<jbyte *>(bytes.data()));
+            if (env->ExceptionCheck()) return nullptr;
+        }
         const auto pcm = sonic::encode(static_cast<sonic::Profile>(profile), bytes.data(), static_cast<int>(bytes.size()));
         jfloatArray out = env->NewFloatArray(static_cast<jsize>(pcm.size()));
         if (out != nullptr) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(pcm.size()), pcm.data());
@@ -60,6 +80,10 @@ jfloatArray encode(JNIEnv * env, jobject, jint profile, jbyteArray payload) {
 }
 
 jlong openDecoder(JNIEnv * env, jobject, jintArray profiles, jintArray payloadSizes) {
+    if (profiles == nullptr || payloadSizes == nullptr) {
+        throwIllegalArg(env, "profiles and payloadSizes must not be null");
+        return 0;
+    }
     return guarded<jlong>(env, 0, [&]() -> jlong {
         std::vector<sonic::Profile> nativeProfiles;
         for (const jint id : toVector(env, profiles)) nativeProfiles.push_back(static_cast<sonic::Profile>(id));
@@ -70,11 +94,29 @@ jlong openDecoder(JNIEnv * env, jobject, jintArray profiles, jintArray payloadSi
 
 // Returns null if nothing was decoded, else records of: profile(1) size(1) payload(size).
 jbyteArray decode(JNIEnv * env, jobject, jlong handle, jfloatArray pcm, jint length) {
+    if (handle == 0) {
+        throwIllegalArg(env, "decoder handle must not be zero");
+        return nullptr;
+    }
+    if (pcm == nullptr) {
+        throwIllegalArg(env, "pcm must not be null");
+        return nullptr;
+    }
+    if (length < 0) {
+        throwIllegalArg(env, "length must not be negative");
+        return nullptr;
+    }
     return guarded<jbyteArray>(env, nullptr, [&]() -> jbyteArray {
         auto & state = *fromHandle(handle);
-        state.samples.resize(length);
-        env->GetFloatArrayRegion(pcm, 0, length, state.samples.data());
-        if (env->ExceptionCheck()) return nullptr;
+        if (length > env->GetArrayLength(pcm)) {
+            throwIllegalArg(env, "length exceeds pcm buffer size");
+            return nullptr;
+        }
+        state.samples.resize(static_cast<size_t>(length));
+        if (length > 0) {
+            env->GetFloatArrayRegion(pcm, 0, length, state.samples.data());
+            if (env->ExceptionCheck()) return nullptr;
+        }
 
         state.payloads.clear();
         state.decoder.decode(state.samples.data(), state.samples.size(), state.payloads);
@@ -82,6 +124,7 @@ jbyteArray decode(JNIEnv * env, jobject, jlong handle, jfloatArray pcm, jint len
 
         std::vector<uint8_t> records;
         for (const auto & payload : state.payloads) {
+            if (payload.bytes.size() > 255) throw std::runtime_error("decoded payload exceeds 255 bytes");
             records.push_back(static_cast<uint8_t>(payload.profile));
             records.push_back(static_cast<uint8_t>(payload.bytes.size()));
             records.insert(records.end(), payload.bytes.begin(), payload.bytes.end());
@@ -94,6 +137,10 @@ jbyteArray decode(JNIEnv * env, jobject, jlong handle, jfloatArray pcm, jint len
 }
 
 void resetDecoder(JNIEnv * env, jobject, jlong handle) {
+    if (handle == 0) {
+        throwIllegalArg(env, "decoder handle must not be zero");
+        return;
+    }
     guarded<int>(env, 0, [&] { fromHandle(handle)->decoder.reset(); return 0; });
 }
 

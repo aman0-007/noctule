@@ -6,8 +6,17 @@ internal class FrameTimestamp(val frame: Long, val nanos: Long)
 private const val NANOS_PER_SECOND = 1_000_000_000L
 private const val MS = 1_000_000L
 
-internal fun framesToNanos(frames: Long, sampleRateHz: Int): Long = frames * NANOS_PER_SECOND / sampleRateHz
-internal fun nanosToFrames(nanos: Long, sampleRateHz: Int): Long = nanos * sampleRateHz / NANOS_PER_SECOND
+internal fun framesToNanos(frames: Long, sampleRateHz: Int): Long {
+    val seconds = frames / sampleRateHz
+    val rem = frames % sampleRateHz
+    return seconds * NANOS_PER_SECOND + rem * NANOS_PER_SECOND / sampleRateHz
+}
+
+internal fun nanosToFrames(nanos: Long, sampleRateHz: Int): Long {
+    val seconds = nanos / NANOS_PER_SECOND
+    val rem = nanos % NANOS_PER_SECOND
+    return seconds * sampleRateHz + rem * sampleRateHz / NANOS_PER_SECOND
+}
 
 /**
  * Works out when a burst has left the speaker.
@@ -60,6 +69,20 @@ internal class CaptureClock(private val sampleRateHz: Int, private val bufferNan
             if (age in -5 * MS..bufferNanos + PIPELINE_ALLOWANCE_NANOS) return start
         }
         return now - duration - ASSUMED_INPUT_LATENCY_NANOS
+    }
+
+    /**
+     * Detects when `AudioRecord` dropped frames due to an overrun so the caller can advance its
+     * delivered-frame counter back onto the hardware timeline instead of staying pinned in fallback.
+     */
+    fun resyncStartFrame(startFrame: Long, frameCount: Int, timestamp: FrameTimestamp?, now: Long): Long {
+        if (timestamp == null) return startFrame
+        val duration = framesToNanos(frameCount.toLong(), sampleRateHz)
+        val start = timestamp.nanos + framesToNanos(startFrame - timestamp.frame, sampleRateHz)
+        val age = now - (start + duration)
+        if (age <= bufferNanos + PIPELINE_ALLOWANCE_NANOS) return startFrame
+        val estimatedHardwareEnd = timestamp.frame + nanosToFrames(now - timestamp.nanos, sampleRateHz)
+        return maxOf(startFrame, estimatedHardwareEnd - frameCount)
     }
 
     private companion object {

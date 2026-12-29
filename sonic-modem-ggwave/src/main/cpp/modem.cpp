@@ -7,6 +7,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace sonic {
 namespace {
@@ -76,13 +77,15 @@ std::unique_ptr<GGWave> createInstance(Profile profile, int payloadSize, int ope
 } // namespace
 
 std::vector<float> encode(Profile profile, const uint8_t * bytes, int size) {
-    // Transmit instances reserve about 12 MB, so they only live for one call.
+    if (bytes == nullptr) throw std::invalid_argument("payload bytes must not be null");
     const auto instance = createInstance(profile, size, GGWAVE_OPERATING_MODE_TX);
     if (!instance->init(size, reinterpret_cast<const char *>(bytes), specOf(profile).id, kVolume)) {
         throw std::runtime_error("ggwave rejected the payload");
     }
     const uint32_t byteCount = instance->encode();
-    if (byteCount == 0) throw std::runtime_error("ggwave produced no audio");
+    if (byteCount == 0 || byteCount % sizeof(float) != 0) {
+        throw std::runtime_error("ggwave produced invalid audio length");
+    }
     const auto * samples = static_cast<const float *>(instance->txWaveform());
     return { samples, samples + byteCount / sizeof(float) };
 }
@@ -153,8 +156,15 @@ private:
 };
 
 Decoder::Decoder(const std::vector<Profile> & profiles, const std::vector<int> & payloadSizes) {
+    if (profiles.empty() || payloadSizes.empty()) {
+        throw std::invalid_argument("profiles and payloadSizes must not be empty");
+    }
+    std::vector<std::pair<Profile, int>> seen;
     for (const auto profile : profiles) {
         for (const int size : payloadSizes) {
+            const std::pair<Profile, int> key{ profile, size };
+            if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+            seen.push_back(key);
             m_channels.push_back(std::make_unique<Channel>(profile, size));
         }
     }

@@ -15,12 +15,13 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class AndroidRouteSource(
     private val context: Context,
     private val audioManager: AudioManager,
 ) : RouteSource {
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     /**
      * Android 13+ can say where media really goes. Before that we only know what is connected, so a
@@ -38,15 +39,25 @@ internal class AndroidRouteSource(
     fun speaker(): AudioDeviceInfo? = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 
-    override fun watchUntil(onChange: () -> Boolean) {
-        val callback = object : AudioDeviceCallback() {
+    override fun watchUntil(onChange: () -> Boolean): () -> Unit {
+        val unregistered = AtomicBoolean(false)
+        lateinit var callback: AudioDeviceCallback
+        val unregister: () -> Unit = {
+            if (unregistered.compareAndSet(false, true)) {
+                audioManager.unregisterAudioDeviceCallback(callback)
+            }
+        }
+        callback = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = changed()
             override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = changed()
             private fun changed() {
-                if (onChange()) audioManager.unregisterAudioDeviceCallback(this)
+                if (!unregistered.get() && onChange()) unregister()
             }
         }
         audioManager.registerAudioDeviceCallback(callback, mainHandler)
+        // Re-check immediately in case the device changed between the caller's check and registration.
+        if (onChange()) unregister()
+        return unregister
     }
 
     /** Emits on collection and whenever outputs may have changed. */
@@ -68,7 +79,12 @@ internal class AndroidRouteSource(
             }
         }
         audioManager.registerAudioDeviceCallback(devices, mainHandler)
-        context.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        try {
+            context.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        } catch (t: Throwable) {
+            audioManager.unregisterAudioDeviceCallback(devices)
+            throw t
+        }
         awaitClose {
             context.unregisterReceiver(noisy)
             audioManager.unregisterAudioDeviceCallback(devices)

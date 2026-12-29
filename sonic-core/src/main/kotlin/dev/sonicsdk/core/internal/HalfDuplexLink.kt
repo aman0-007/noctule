@@ -13,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 
 /**
@@ -26,19 +27,37 @@ internal class HalfDuplexLink private constructor(
     private val clock: MonotonicClock,
     selfEchoTail: Duration,
 ) {
+    init {
+        require(selfEchoTail.isFinite() && !selfEchoTail.isNegative()) {
+            "selfEchoTail must be finite and non-negative"
+        }
+    }
+
+    internal class ReceivedChunk(val chunk: PcmChunk, val discontinuous: Boolean)
+
     private val tailNanos = selfEchoTail.inWholeNanoseconds
-    private val chunks = Channel<PcmChunk>(BUFFERED_CHUNKS, BufferOverflow.DROP_OLDEST)
+    private val dropped = AtomicBoolean(false)
+    private val chunks = Channel<PcmChunk>(
+        capacity = BUFFERED_CHUNKS,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        onUndeliveredElement = { dropped.set(true) },
+    )
     private var deafUntil: Long? = null
 
     /** Next chunk not contaminated by our own transmission. */
-    suspend fun receive(): PcmChunk {
+    suspend fun receive(): PcmChunk = receiveTracked().chunk
+
+    /** Next clean chunk along with whether older chunks were dropped since the previous delivery. */
+    suspend fun receiveTracked(): ReceivedChunk {
         while (true) {
             // A buffered receive() does not check for cancellation by itself.
             currentCoroutineContext().ensureActive()
             val chunk = chunks.receive()
             val limit = deafUntil
             // Subtract rather than compare: nanoTime may be negative or wrap.
-            if (limit == null || chunk.captureNanos - limit >= 0) return chunk
+            if (limit == null || chunk.captureNanos - limit >= 0) {
+                return ReceivedChunk(chunk, dropped.getAndSet(false))
+            }
         }
     }
 
@@ -51,6 +70,7 @@ internal class HalfDuplexLink private constructor(
             failure = t
         }
         // Counted from the end of the sound, so that slow cleanup does not eat into the ACK window.
+        // Set conservatively even on failure/cancellation because audio may have played mid-burst.
         deafUntil = clock.nanos() + tailNanos
         try {
             withContext(NonCancellable) { port.stop() }

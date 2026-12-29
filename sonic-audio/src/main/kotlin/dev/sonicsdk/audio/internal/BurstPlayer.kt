@@ -35,8 +35,8 @@ internal interface RouteSource {
     /** Outputs that media would play through. */
     fun mediaOutputs(): List<OutputDeviceType>
 
-    /** Calls [onChange] on each device change until it returns true. */
-    fun watchUntil(onChange: () -> Boolean)
+    /** Calls [onChange] on each device change until it returns true. Returns a handle to cancel watching. */
+    fun watchUntil(onChange: () -> Boolean): () -> Unit
 }
 
 /** Sequences one burst: route check, focus, volume, playback, drain. */
@@ -53,6 +53,7 @@ internal class BurstPlayer(
     private val createTrack: (FloatArray) -> BurstTrack,
 ) {
     private val playing = Mutex()
+    private val stateLock = Any()
 
     @Volatile
     private var interruption: AudioProblem? = null
@@ -61,42 +62,99 @@ internal class BurstPlayer(
     private var active: BurstTrack? = null
 
     @Volatile
-    private var restorePending = false
+    private var lastEndedAtNanos: Long? = null
+
+    private var inFlight = false
+    private var cancelWatcher: (() -> Unit)? = null
 
     val isPlaying: Boolean get() = active != null
 
+    /** True while playing or within the brief self-echo cooldown immediately after a burst. */
+    fun isPlayingOrCoolingDown(cooldownNanos: Long): Boolean {
+        if (active != null) return true
+        val ended = lastEndedAtNanos ?: return false
+        return clock.nanos() - ended < cooldownNanos
+    }
+
     suspend fun play(pcm: FloatArray) {
         check(playing.tryLock()) { "A burst is already playing" }
+        var track: BurstTrack? = null
+        var acquiredFocus = false
         try {
-            interruption = null
-            fail(RouteGuard.beforePlayback(policy, routes.mediaOutputs()))
-            if (!focus.request { interruption = AudioProblem.AudioFocusLost }) fail(AudioProblem.AudioFocusDenied)
-            volume.raise()
-            if (volumeControl.current == 0) fail(AudioProblem.SpeakerMuted)
-
-            val track = createTrack(pcm)
-            try {
-                active = track
-                track.start()
-                awaitDrain(track, pcm.size)
-            } finally {
-                active = null
-                track.silence()
-                track.release()
+            synchronized(stateLock) {
+                interruption = null
+                inFlight = true
             }
+            fail(RouteGuard.beforePlayback(policy, routes.mediaOutputs()))
+            if (!focus.request { interrupt(AudioProblem.AudioFocusLost) }) fail(AudioProblem.AudioFocusDenied)
+            acquiredFocus = true
+            volume.raise()
+            // Only enforce muted check when volumeControl actually addresses the speaker.
+            if (volumeControl.actsOnSpeaker && volumeControl.current == 0) fail(AudioProblem.SpeakerMuted)
+
+            val created = createTrack(pcm)
+            track = created
+            active = created
+            created.start()
+            awaitDrain(created, pcm.size)
         } finally {
+            active = null
+            lastEndedAtNanos = clock.nanos()
+            synchronized(stateLock) { inFlight = false }
+            track?.silence()
+            track?.release()
+            if (acquiredFocus) focus.abandon()
+            restoreVolume()
             playing.unlock()
         }
     }
 
     fun stop() {
-        interruption = AudioProblem.PlaybackStopped
-        active?.silence()
-        focus.abandon()
-        if (!volume.restore() && !restorePending) {
-            restorePending = true
-            routes.watchUntil { volume.restore().also { done -> if (done) restorePending = false } }
+        val toSilence = synchronized(stateLock) {
+            if (inFlight || active != null) interruption = AudioProblem.PlaybackStopped
+            active
         }
+        toSilence?.silence()
+        focus.abandon()
+        restoreVolume()
+    }
+
+    fun close() {
+        stop()
+        synchronized(stateLock) {
+            cancelWatcher?.invoke()
+            cancelWatcher = null
+        }
+    }
+
+    private fun interrupt(problem: AudioProblem) {
+        synchronized(stateLock) {
+            interruption = problem
+        }
+    }
+
+    private fun restoreVolume() {
+        if (volume.restore()) {
+            val cancel = synchronized(stateLock) { cancelWatcher.also { cancelWatcher = null } }
+            cancel?.invoke()
+            return
+        }
+        val shouldWatch = synchronized(stateLock) { cancelWatcher == null }
+        if (!shouldWatch) return
+        val cancel = routes.watchUntil {
+            val done = volume.restore()
+            if (done) synchronized(stateLock) { cancelWatcher = null }
+            done
+        }
+        val redundant = synchronized(stateLock) {
+            if (cancelWatcher == null) {
+                cancelWatcher = cancel
+                false
+            } else {
+                true
+            }
+        }
+        if (redundant) cancel()
     }
 
     private suspend fun awaitDrain(track: BurstTrack, frames: Int) {
@@ -126,7 +184,7 @@ internal class BurstPlayer(
 
     private companion object {
         const val POLL_MS = 5L
-        const val POLLS_PER_ROUTE_CHECK = 10
+        const val POLLS_PER_ROUTE_CHECK = 2
         const val STALL_ALLOWANCE_NANOS = 2_000_000_000L
     }
 }

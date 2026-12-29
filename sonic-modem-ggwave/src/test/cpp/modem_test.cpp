@@ -94,6 +94,24 @@ void badArguments() {
         Decoder decoder({ Profile::Fast, static_cast<Profile>(9) }, { 12 });
         check(false, "bad profile must throw");
     } catch (const std::invalid_argument &) {}
+    try {
+        Decoder decoder({}, { 12 });
+        check(false, "empty profiles must throw");
+    } catch (const std::invalid_argument &) {}
+    try {
+        Decoder decoder({ Profile::Fast }, {});
+        check(false, "empty payloadSizes must throw");
+    } catch (const std::invalid_argument &) {}
+    {
+        const auto payload = randomBytes(12, 99);
+        auto pcm = sonic::encode(Profile::Fast, payload.data(), 12);
+        pcm.resize(pcm.size() + sonic::kSampleRateHz / 4);
+        Decoder decoder({ Profile::Fast, Profile::Fast }, { 12, 12 });
+        std::vector<Payload> out;
+        decoder.decode(pcm.data(), pcm.size(), out);
+        const auto matches = std::count_if(out.begin(), out.end(), [&](const Payload & p) { return p.bytes == payload; });
+        check(matches == 1, "duplicate config emitted payload once");
+    }
     check(Decoder::liveCount() == 0, "failed construction is not counted");
 }
 

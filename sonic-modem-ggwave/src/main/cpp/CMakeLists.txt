@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 include(ggwave_source.cmake)
+include(patch_ggwave.cmake)
 
 # Host-only: "address,undefined" or "thread". See the nativeTest tasks in build.gradle.kts.
 set(SONIC_SANITIZE "" CACHE STRING "Sanitizers for the host test binary")
@@ -19,7 +20,10 @@ endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
-add_library(ggwave_pinned STATIC "${GGWAVE_SOURCE_DIR}/src/ggwave.cpp")
+set(GGWAVE_PATCHED_CPP "${CMAKE_CURRENT_BINARY_DIR}/ggwave-patched/src/ggwave.cpp")
+sonic_patch_ggwave("${GGWAVE_SOURCE_DIR}" "${GGWAVE_PATCHED_CPP}")
+
+add_library(ggwave_pinned STATIC "${GGWAVE_PATCHED_CPP}")
 target_include_directories(ggwave_pinned SYSTEM PUBLIC "${GGWAVE_SOURCE_DIR}/include")
 target_include_directories(ggwave_pinned PRIVATE "${GGWAVE_SOURCE_DIR}/src")
 
@@ -30,6 +34,9 @@ target_compile_options(sonic_modem_core PRIVATE -Wall -Wextra -Werror)
 add_library(sonic_modem_ggwave SHARED jni_bridge.cpp)
 target_link_libraries(sonic_modem_ggwave PRIVATE sonic_modem_core)
 target_compile_options(sonic_modem_ggwave PRIVATE -Wall -Wextra -Werror)
+if(UNIX AND NOT APPLE)
+    target_link_options(sonic_modem_ggwave PRIVATE -Wl,--exclude-libs,ALL)
+endif()
 
 if(NOT ANDROID)
     find_package(JNI REQUIRED)

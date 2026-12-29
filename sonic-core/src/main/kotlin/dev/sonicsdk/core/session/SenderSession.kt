@@ -16,6 +16,7 @@ import dev.sonicsdk.core.wire.Frame
 import dev.sonicsdk.core.wire.FrameClass
 import dev.sonicsdk.core.wire.FrameDecodeResult
 import dev.sonicsdk.core.wire.FrameType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -72,9 +73,15 @@ public class SenderSession(
             require(ackMode.window > minimum) { "ACK window must exceed $minimum for $profile" }
         }
         check(sending.tryLock()) { "A send is already in progress" }
-        var outcome: SessionState = SessionState.Idle
+        var outcome: SessionState = _state.value
         try {
             return withContext(dispatcher) { run(token, ackMode, profile) }.also { outcome = it }
+        } catch (e: CancellationException) {
+            outcome = SessionState.Idle
+            throw e
+        } catch (t: Throwable) {
+            outcome = _state.value
+            throw t
         } finally {
             pending = null
             _state.value = outcome
@@ -114,9 +121,10 @@ public class SenderSession(
         pcm: FloatArray,
         mode: AckMode.ExternalCallback,
     ): SessionState.Terminal {
-        // Registered before the burst, because a networked verifier may answer before it ends.
-        val confirmation = PendingConfirmation(token).also { pending = it }
-        if (!transmit(link, pcm, attempt = 1)) return CHANNEL_BUSY
+        val confirmation = PendingConfirmation(token)
+        // Registered once the channel is clear, right before playback, so confirmations cannot arrive
+        // before anything is transmitted yet can still arrive before the burst finishes playing.
+        if (!transmit(link, pcm, attempt = 1, beforePlay = { pending = confirmation })) return CHANNEL_BUSY
         _state.value = SessionState.AwaitingAck(1)
         val status = withTimeoutOrNull(mode.timeout) { confirmation.status.await() }
         return status?.toTerminal() ?: SessionState.Failed(FailureReason.AckTimeout(1))
@@ -132,7 +140,10 @@ public class SenderSession(
         modem.openDecoder(DecoderConfig(setOf(profile), setOf(FrameClass.SHORT))).use { decoder ->
             for (attempt in 1..mode.maxAttempts) {
                 // Every attempt plays the same samples, so the nonce never changes between retries.
-                if (!transmit(link, pcm, attempt)) return@use CHANNEL_BUSY
+                if (!transmit(link, pcm, attempt)) {
+                    return@use if (attempt == 1) CHANNEL_BUSY
+                    else SessionState.Failed(FailureReason.AckTimeout(attempt - 1))
+                }
                 _state.value = SessionState.AwaitingAck(attempt)
                 decoder.reset()
                 val status = withTimeoutOrNull(mode.window) { awaitAck(link, decoder, token) }
@@ -141,9 +152,15 @@ public class SenderSession(
             SessionState.Failed(FailureReason.AckTimeout(mode.maxAttempts))
         }
 
-    private suspend fun transmit(link: HalfDuplexLink, pcm: FloatArray, attempt: Int): Boolean {
+    private suspend fun transmit(
+        link: HalfDuplexLink,
+        pcm: FloatArray,
+        attempt: Int,
+        beforePlay: () -> Unit = {},
+    ): Boolean {
         _state.value = SessionState.Sensing(attempt)
         if (!listenBeforeTalk.awaitFreeChannel(link, attempt)) return false
+        beforePlay()
         _state.value = SessionState.Transmitting(attempt)
         link.transmit(pcm)
         return true
@@ -151,8 +168,9 @@ public class SenderSession(
 
     private suspend fun awaitAck(link: HalfDuplexLink, decoder: AcousticModem.Decoder, token: Frame): AckStatus {
         while (true) {
-            val chunk = link.receive()
-            for (raw in decoder.decode(chunk.samples, chunk.length)) {
+            val received = link.receiveTracked()
+            if (received.discontinuous) decoder.reset()
+            for (raw in decoder.decode(received.chunk.samples, received.chunk.length)) {
                 val ack = (Frame.decode(raw.bytes) as? FrameDecodeResult.Valid)?.frame ?: continue
                 if (ack.type != FrameType.ACK || ack.domainId != token.domainId) continue
                 // Null means an ACK for someone else or a forgery. Either way, keep listening.

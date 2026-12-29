@@ -81,6 +81,7 @@ internal class Microphone(
                 .takeIf { record.getTimestamp(it, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS }
                 ?.let { FrameTimestamp(it.framePosition, it.nanoTime) }
             if (chunks++ % CHUNKS_PER_REPORT == 1L) reportHealth(record, timestamp != null)
+            deliveredFrames = captureClock.resyncStartFrame(deliveredFrames, chunkFrames, timestamp, now)
             onChunk(PcmChunk(chunk, captureClock.captureNanos(deliveredFrames, chunkFrames, timestamp, now)))
             deliveredFrames += chunkFrames
             chunk = FloatArray(chunkFrames) // The consumer keeps the old one.
@@ -115,12 +116,16 @@ internal class Microphone(
             return null
         }
         val started = try {
-            // A connected headset must not take over the microphone.
-            audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+            // A connected headset must not take over the microphone; prefer the bottom mic near the speaker.
+            val builtInMics = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                .filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+            (builtInMics.firstOrNull { Build.VERSION.SDK_INT >= 28 && it.address == "bottom" } ?: builtInMics.firstOrNull())
                 ?.let { record.preferredDevice = it }
             record.startRecording()
             record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        } catch (e: SecurityException) {
+            record.release()
+            throw AudioProblemException(AudioProblem.MicrophonePermissionMissing, e)
         } catch (_: RuntimeException) {
             false
         }

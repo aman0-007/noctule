@@ -17,7 +17,10 @@ public object TimeWindow {
 
     /** The bucket within [skew] of [currentBucket] whose low byte is [wireWindow], or null if expired. */
     public fun reconstruct(wireWindow: Int, currentBucket: Long, skew: Int = DEFAULT_SKEW): Long? {
+        require(wireWindow in 0..0xFF) { "wireWindow must fit in 8 bits: $wireWindow" }
         require(skew in 0..127) { "skew must be in 0..127 to be unambiguous: $skew" }
-        return (currentBucket - skew..currentBucket + skew).firstOrNull { toWire(it) == wireWindow }
+        val start = if (currentBucket < Long.MIN_VALUE + skew) Long.MIN_VALUE else currentBucket - skew
+        val end = if (currentBucket > Long.MAX_VALUE - skew) Long.MAX_VALUE else currentBucket + skew
+        return (start..end).firstOrNull { toWire(it) == wireWindow }
     }
 }

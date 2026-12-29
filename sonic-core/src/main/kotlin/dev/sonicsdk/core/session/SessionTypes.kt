@@ -84,9 +84,11 @@ public data class LinkTiming(
     val idleGuard: Duration = 300.milliseconds,
 ) {
     init {
-        require(!selfEchoTail.isNegative()) { "selfEchoTail must not be negative" }
-        require(ackTurnaround >= selfEchoTail) { "ackTurnaround must be at least selfEchoTail" }
-        require(idleGuard > ackTurnaround) { "idleGuard must exceed ackTurnaround" }
+        require(selfEchoTail.isFinite() && !selfEchoTail.isNegative()) { "selfEchoTail must be finite and non-negative" }
+        require(ackTurnaround.isFinite() && ackTurnaround >= selfEchoTail) {
+            "ackTurnaround must be finite and at least selfEchoTail"
+        }
+        require(idleGuard.isFinite() && idleGuard > ackTurnaround) { "idleGuard must be finite and exceed ackTurnaround" }
     }
 }
 
@@ -104,10 +106,11 @@ public data class SessionConfig(
     val maxChannelWait: Duration = 5.seconds,
 ) {
     init {
-        require(backoffSlot.isPositive()) { "backoffSlot must be positive" }
+        require(backoffSlot.isFinite() && backoffSlot.isPositive()) { "backoffSlot must be finite and positive" }
+        require(maxBackoffSlots <= Int.MAX_VALUE / 2) { "maxBackoffSlots must be at most ${Int.MAX_VALUE / 2}" }
         require(initialBackoffSlots in 1..maxBackoffSlots) { "initialBackoffSlots must be in 1..maxBackoffSlots" }
-        require(maxChannelWait > timing.idleGuard + backoffSlot * maxBackoffSlots) {
-            "maxChannelWait must exceed the longest possible backoff"
+        require(maxChannelWait.isFinite() && maxChannelWait > timing.idleGuard + backoffSlot * maxBackoffSlots) {
+            "maxChannelWait must be finite and exceed the longest possible backoff"
         }
     }
 }

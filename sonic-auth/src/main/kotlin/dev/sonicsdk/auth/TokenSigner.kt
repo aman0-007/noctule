@@ -7,6 +7,7 @@ import dev.sonicsdk.core.auth.FrameAuthenticator
 import dev.sonicsdk.core.wire.AckBody
 import dev.sonicsdk.core.wire.AckStatus
 import dev.sonicsdk.core.wire.Frame
+import dev.sonicsdk.core.wire.FrameType
 import dev.sonicsdk.core.wire.TimeWindow
 import dev.sonicsdk.core.wire.TokenBody
 import java.security.MessageDigest
@@ -32,8 +33,8 @@ public class TokenSigner(
     private val random = SecureRandom()
 
     /**
-     * Makes a token for the current time with a new nonce. Call it for each `SenderSession.send`:
-     * a token expires within about a minute, and each one is accepted once.
+     * Makes a token for the current time with a new 32-bit random nonce. Call it for each
+     * `SenderSession.send`: a token expires within about a minute, and each one is accepted once.
      */
     public fun newToken(): Frame {
         val bucket = TimeWindow.bucketAt(clock.seconds())
@@ -45,9 +46,10 @@ public class TokenSigner(
     }
 
     override fun verifyAck(sentToken: Frame, ack: Frame): AckStatus? {
+        if (sentToken.type != FrameType.TOKEN || ack.domainId != sentToken.domainId) return null
         val body = AckBody.parse(ack) ?: return null
         val expected = key.use { ackMac(it, sentToken, body.status) }
-        return body.status.takeIf { ack.domainId == sentToken.domainId && MessageDigest.isEqual(expected, body.mac) }
+        return body.status.takeIf { MessageDigest.isEqual(expected, body.mac) }
     }
 
     /** A signer has no ledger, so it cannot admit anyone. */

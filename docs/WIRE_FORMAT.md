@@ -5,7 +5,7 @@ MACs.
 
 | Offset | Field | Notes |
 |---|---|---|
-| 0 | `version:2`, `type:4`, `flags:2` | Version is 1. Flags are 0 in v1. |
+| 0 | `version:2`, `type:4`, `flags:2` | Version is 1. Senders set flags to 0 in v1; receivers preserve and MAC-verify them. |
 | 1-2 | `domainId` | Venue or issuer |
 | 3... | body | Fixed size for each type |
 | last 2 | CRC-16/CCITT-FALSE | Covers every preceding byte. Poly `0x1021`, init `0xFFFF`, xorOut `0x0000`; `"123456789"` gives `0x29B1`. |

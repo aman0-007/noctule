@@ -46,8 +46,9 @@ internal class FakeRoutes : RouteSource {
         }
     val watchers = mutableListOf<() -> Boolean>()
     override fun mediaOutputs() = outputs
-    override fun watchUntil(onChange: () -> Boolean) {
+    override fun watchUntil(onChange: () -> Boolean): () -> Unit {
         watchers += onChange
+        return { watchers.remove(onChange) }
     }
 }
 

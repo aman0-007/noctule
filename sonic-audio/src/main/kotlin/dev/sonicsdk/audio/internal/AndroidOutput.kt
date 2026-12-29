@@ -51,8 +51,12 @@ internal class AndroidBurstTrack(pcm: FloatArray, preferredDevice: AudioDeviceIn
         } catch (e: RuntimeException) {
             throw AudioProblemException(AudioProblem.SpeakerUnavailable("AudioTrack could not be created"), e)
         }
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            throw AudioProblemException(AudioProblem.SpeakerUnavailable("AudioTrack failed to initialize"))
+        }
         val written = track.write(padded, 0, padded.size, AudioTrack.WRITE_BLOCKING)
-        if (written != padded.size || track.state != AudioTrack.STATE_INITIALIZED) {
+        if (written != padded.size) {
             track.release()
             throw AudioProblemException(AudioProblem.SpeakerUnavailable("AudioTrack accepted $written of ${padded.size}"))
         }
@@ -95,19 +99,26 @@ internal class AndroidBurstTrack(pcm: FloatArray, preferredDevice: AudioDeviceIn
 internal class AndroidFocusControl(private val audioManager: AudioManager) : FocusControl {
     private var held: AudioFocusRequest? = null
 
-    @Synchronized
     override fun request(onLost: () -> Unit): Boolean {
         abandon()
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        lateinit var request: AudioFocusRequest
+        request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(burstAttributes)
             // Without this, Android itself would duck the burst when a notification sounds.
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener { change ->
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) onLost()
+                if (change != AudioManager.AUDIOFOCUS_LOSS && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) return@setOnAudioFocusChangeListener
+                val notify = synchronized(this) {
+                    if (held !== request) false else {
+                        held = null
+                        true
+                    }
+                }
+                if (notify) onLost()
             }
             .build()
         val granted = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        if (granted) held = request
+        if (granted) synchronized(this) { held = request }
         return granted
     }
 

@@ -35,21 +35,27 @@ public enum class FrameType(internal val code: Int, public val frameClass: Frame
  * One protocol frame. [body] is opaque here; see [TokenBody], [AckBody] and [ChallengeBody].
  * Immutable: byte arrays are copied on the way in and out.
  */
-public class Frame(
+public class Frame private constructor(
     public val type: FrameType,
     public val domainId: Int,
-    body: ByteArray,
-    public val flags: Int = 0,
+    private val bodyBytes: ByteArray,
+    public val flags: Int,
+    @Suppress("UNUSED_PARAMETER") trustedCopy: Boolean,
 ) {
-    private val bodyBytes: ByteArray = body.copyOf()
+    public constructor(
+        type: FrameType,
+        domainId: Int,
+        body: ByteArray,
+        flags: Int = 0,
+    ) : this(type, domainId, body.copyOf(), flags, trustedCopy = true)
 
     public val body: ByteArray get() = bodyBytes.copyOf()
 
     init {
         require(domainId in 0..0xFFFF) { "domainId must fit in 16 bits: $domainId" }
         require(flags in 0..0b11) { "flags must fit in 2 bits: $flags" }
-        require(body.size == type.frameClass.bodyBytes) {
-            "$type body must be ${type.frameClass.bodyBytes} bytes, was ${body.size}"
+        require(bodyBytes.size == type.frameClass.bodyBytes) {
+            "$type body must be ${type.frameClass.bodyBytes} bytes, was ${bodyBytes.size}"
         }
     }
 
@@ -97,8 +103,9 @@ public class Frame(
                 Frame(
                     type = type,
                     domainId = bytes.getBigEndian(1, 2).toInt(),
-                    body = bytes.copyOfRange(HEADER_BYTES, crcOffset),
+                    bodyBytes = bytes.copyOfRange(HEADER_BYTES, crcOffset),
                     flags = header and 0b11,
+                    trustedCopy = true,
                 ),
             )
         }
