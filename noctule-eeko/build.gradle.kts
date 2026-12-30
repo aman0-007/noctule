@@ -51,7 +51,7 @@ dependencies {
     if (providers.gradleProperty("localSdk").isPresent) {
         implementation(project(":noctule-android"))
     } else {
-        implementation("com.github.aman0-007.sonic-sdk:noctule-android:4c5d209315")
+        implementation("com.github.aman0-007.sonic-sdk:noctule-android:020cdac833")
     }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
