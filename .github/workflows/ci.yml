@@ -66,17 +66,25 @@ jobs:
             :sonic-auth:testDebugUnitTest \
             :sonic-audio:testDebugUnitTest \
             :sonic-modem-ggwave:testDebugUnitTest \
+            :sonic-android:testDebugUnitTest \
             :sonic-modem-ggwave:nativeTestMemory \
             :sonic-modem-ggwave:nativeTestThread \
             :sonic-auth:lintDebug \
             :sonic-audio:lintDebug \
             :sonic-modem-ggwave:lintDebug \
+            :sonic-android:lintDebug \
             :sonic-auth:assembleDebugAndroidTest \
             :sonic-audio:assembleDebugAndroidTest \
             :sonic-modem-ggwave:assembleDebugAndroidTest \
             :sonic-auth:assembleRelease \
             :sonic-audio:assembleRelease \
             :sonic-modem-ggwave:assembleRelease \
+            :sonic-android:assembleRelease \
+            :sonic-core:publishToMavenLocal \
+            :sonic-audio:publishToMavenLocal \
+            :sonic-auth:publishToMavenLocal \
+            :sonic-modem-ggwave:publishToMavenLocal \
+            :sonic-android:publishToMavenLocal \
             --stacktrace
 
       - name: Upload reports on failure

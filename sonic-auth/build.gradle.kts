@@ -4,7 +4,11 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.ksp)
+    `maven-publish`
 }
+
+group = providers.gradleProperty("SONIC_GROUP").get()
+version = providers.gradleProperty("SONIC_VERSION").get()
 
 android {
     namespace = "dev.sonicsdk.auth"
@@ -16,6 +20,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
     }
     sourceSets {
         // Every ReplayStore passes the same tests: in memory on the JVM, Room on a device.
@@ -53,4 +62,33 @@ dependencies {
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { "UnitTest" in it.name }.configureEach {
     compilerOptions.optIn.add("kotlinx.coroutines.ExperimentalCoroutinesApi")
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            create<MavenPublication>("release") {
+                from(components["release"])
+                artifactId = project.name
+                pom {
+                    name.set("Sonic Auth")
+                    description.set("HMAC tokens, key derivation/rotation, redemption policies, and Room replay ledger for the Sonic SDK.")
+                    url.set("https://github.com/aman0-007/sonic-sdk")
+                    scm {
+                        url.set("https://github.com/aman0-007/sonic-sdk")
+                    }
+                }
+            }
+        }
+        repositories {
+            maven {
+                name = "GitHubPackages"
+                url = uri("https://maven.pkg.github.com/aman0-007/sonic-sdk")
+                credentials {
+                    username = System.getenv("GITHUB_ACTOR") ?: providers.gradleProperty("gpr.user").orNull
+                    password = System.getenv("GITHUB_TOKEN") ?: providers.gradleProperty("gpr.key").orNull
+                }
+            }
+        }
+    }
 }

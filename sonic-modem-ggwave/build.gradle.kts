@@ -3,7 +3,11 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    `maven-publish`
 }
+
+group = providers.gradleProperty("SONIC_GROUP").get()
+version = providers.gradleProperty("SONIC_VERSION").get()
 
 android {
     namespace = "dev.sonicsdk.modem.ggwave"
@@ -25,6 +29,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
     }
     // Shared tests run on the JVM against a host build of the bridge, and on devices.
     sourceSets {
@@ -93,4 +102,33 @@ tasks.withType<Test>().configureEach {
     val libraryDir = layout.buildDirectory.dir("host-native/bridge").get().asFile
     inputs.file(File(libraryDir, System.mapLibraryName("sonic_modem_ggwave")))
     jvmArgs("-Djava.library.path=$libraryDir", "-Xcheck:jni")
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            create<MavenPublication>("release") {
+                from(components["release"])
+                artifactId = project.name
+                pom {
+                    name.set("Sonic Modem (ggwave)")
+                    description.set("Android near-ultrasonic acoustic modem backed by ggwave v0.4.3 for the Sonic SDK.")
+                    url.set("https://github.com/aman0-007/sonic-sdk")
+                    scm {
+                        url.set("https://github.com/aman0-007/sonic-sdk")
+                    }
+                }
+            }
+        }
+        repositories {
+            maven {
+                name = "GitHubPackages"
+                url = uri("https://maven.pkg.github.com/aman0-007/sonic-sdk")
+                credentials {
+                    username = System.getenv("GITHUB_ACTOR") ?: providers.gradleProperty("gpr.user").orNull
+                    password = System.getenv("GITHUB_TOKEN") ?: providers.gradleProperty("gpr.key").orNull
+                }
+            }
+        }
+    }
 }

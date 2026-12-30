@@ -2,7 +2,11 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    `maven-publish`
 }
+
+group = providers.gradleProperty("SONIC_GROUP").get()
+version = providers.gradleProperty("SONIC_VERSION").get()
 
 kotlin {
     explicitApi()
@@ -16,6 +20,7 @@ kotlin {
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
+    withSourcesJar()
 }
 
 dependencies {
@@ -30,4 +35,31 @@ tasks.test {
 
 kotlin.sourceSets.test {
     languageSettings.optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("release") {
+            from(components["java"])
+            artifactId = project.name
+            pom {
+                name.set("Sonic Core")
+                description.set("Wire format, session state machines, and contracts for the Sonic proximity SDK.")
+                url.set("https://github.com/aman0-007/sonic-sdk")
+                scm {
+                    url.set("https://github.com/aman0-007/sonic-sdk")
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/aman0-007/sonic-sdk")
+            credentials {
+                username = System.getenv("GITHUB_ACTOR") ?: providers.gradleProperty("gpr.user").orNull
+                password = System.getenv("GITHUB_TOKEN") ?: providers.gradleProperty("gpr.key").orNull
+            }
+        }
+    }
 }

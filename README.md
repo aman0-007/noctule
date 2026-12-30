@@ -9,6 +9,63 @@ See also the [wire format](docs/WIRE_FORMAT.md).
 | `sonic-modem-ggwave` | Android library + NDK | `ggwave` v0.4.3 behind `AcousticModem`. Not yet tried on real speakers. |
 | `sonic-audio` | Android library, Kotlin only | Microphone, speaker, routing, volume and channel sensing. Not yet tried on real phones. |
 | `sonic-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, redemption policies and the replay ledger. |
+| `sonic-android` | Android library (optional) | High-level `SonicClient` wrapper wiring all four modules into a simple API. |
+| `sonic-demo` | Android app | Small Kotlin test APK (`dev.sonicsdk.demo`) for testing between two phones. |
+
+## Using in your Android app
+
+Add the GitHub Packages repository in `settings.gradle.kts` (all modules are published independently as `dev.sonicsdk:<module>:<version>` when a `v*` tag is pushed via `.github/workflows/publish.yml`):
+
+```kotlin
+maven {
+    url = uri("https://maven.pkg.github.com/aman0-007/sonic-sdk")
+    credentials {
+        username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+        password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+    }
+}
+```
+
+### Option 1: All-in-one (simplest)
+
+```kotlin
+dependencies {
+    implementation("dev.sonicsdk:sonic-android:0.1.0")
+}
+```
+
+```kotlin
+val sonic = SonicClient(context) // call sonic.close() when done
+
+// Sender phone (request RECORD_AUDIO first)
+val result = sonic.sendToken(tokenKey)
+
+// Validator phone
+sonic.listen(keys = issuerKeyRing, domainId = 0x1234).collect { event ->
+    // ResponderEvent.Accepted / Rejected / ...
+}
+```
+
+### Option 2: Pick only the module you need
+
+`sonic-audio`, `sonic-auth`, and `sonic-modem-ggwave` do not depend on each other — each depends only on `sonic-core`:
+
+```kotlin
+dependencies {
+    implementation("dev.sonicsdk:sonic-core:0.1.0")         // JVM or Android, standalone
+    implementation("dev.sonicsdk:sonic-modem-ggwave:0.1.0") // modem + sonic-core only
+    implementation("dev.sonicsdk:sonic-audio:0.1.0")        // audio + sonic-core only
+    implementation("dev.sonicsdk:sonic-auth:0.1.0")         // auth + replay DB + sonic-core only
+}
+```
+
+To test publishing locally from this repo:
+
+```bash
+./gradlew publishToMavenLocal
+```
+
+## Building and testing
 
 ```
 ./gradlew :sonic-core:test    # needs a JDK only
