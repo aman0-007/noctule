@@ -44,6 +44,7 @@ dependencies {
     api(project(":noctule-audio"))
     api(project(":noctule-auth"))
     api(project(":noctule-modem-ggwave"))
+    implementation(libs.coroutines.android)
     testImplementation(libs.junit4)
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.coroutines.test)
