@@ -2,7 +2,7 @@ name: Flutter and React Native
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release-*"]
     paths: &paths
       - "flutter/**"
       - "react-native/**"
@@ -29,13 +29,14 @@ env:
   # The packages use the SDK from this checkout, not the published one.
   ORG_GRADLE_PROJECT_noctuleVersion: local
   PUBLISH_SDK: >-
-    ./gradlew -PNOCTULE_GROUP=com.github.aman0-007.noctule -PNOCTULE_VERSION=local
+    ./gradlew -PNOCTULE_VERSION=local
     :noctule-core:publishToMavenLocal :noctule-audio:publishToMavenLocal :noctule-auth:publishToMavenLocal
     :noctule-modem-ggwave:publishToMavenLocal :noctule-android:publishToMavenLocal
 
 jobs:
   published:
     name: Published SDK
+    if: "!startsWith(github.ref_name, 'release-')" # There it is not published yet.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -44,12 +45,8 @@ jobs:
         run: |
           versions=$(grep -ohE 'localVersion \?: "[^"]+"' flutter/android/build.gradle.kts react-native/android/build.gradle | sort -u | cut -d'"' -f2)
           test "$(wc -w <<< "$versions")" = 1 || { echo "The packages name different versions: $versions"; exit 1; }
-          url="https://jitpack.io/com/github/aman0-007/noctule/noctule-android/$versions/noctule-android-$versions.aar"
-          # JitPack builds a version when it is first asked for, which takes a few minutes.
-          for attempt in $(seq 20); do
-            curl -sSfL --max-time 300 -o sdk.aar "$url" && break
-            sleep 30
-          done
+          .github/scripts/wait-for-sdk.sh "$versions"
+          curl -sSfL -o sdk.aar "https://repo1.maven.org/maven2/io/github/aman0-007/noctule-android/$versions/noctule-android-$versions.aar"
           unzip -p sdk.aar classes.jar > classes.jar
           unzip -l classes.jar | grep bridge/NoctuleBridge.class
 

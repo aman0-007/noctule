@@ -9,7 +9,7 @@ A plain app for checking the SDK between two phones, with logs. If you only want
 | **Challenge** | The gate asks a new question each time, so a recording does not work |
 | **Broadcast** | One phone plays a signed signal, the others hear it and stay silent |
 
-It uses `NoctuleClient` from JitPack, like any other app, so you need no NDK or CMake:
+It uses `NoctuleClient` from Maven Central, like any other app, so you need no NDK or CMake:
 
 ```bash
 ./gradlew :noctule-demo:assembleDebug

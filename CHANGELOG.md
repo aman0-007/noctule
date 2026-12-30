@@ -1,5 +1,10 @@
 # Changes
 
+## v0.2.1
+
+- On Maven Central, npm and pub.dev, so JitPack is no longer needed. The Kotlin library is now
+  `io.github.aman0-007:noctule-android:0.2.1`. The code is the same as in v0.2.0.
+
 ## v0.2.0
 
 **New**

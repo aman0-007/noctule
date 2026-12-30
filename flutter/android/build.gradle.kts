@@ -10,9 +10,6 @@ rootProject.allprojects {
         google()
         mavenCentral()
         if (localVersion != null) mavenLocal()
-        maven("https://jitpack.io") {
-            content { includeGroup("com.github.aman0-007.noctule") }
-        }
     }
 }
 
@@ -31,5 +28,5 @@ android {
 }
 
 dependencies {
-    implementation("com.github.aman0-007.noctule:noctule-android:${localVersion ?: "v0.2.0"}")
+    implementation("io.github.aman0-007:noctule-android:${localVersion ?: "0.2.1"}")
 }

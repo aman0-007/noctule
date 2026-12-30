@@ -50,15 +50,14 @@ kotlin {
     }
 }
 
-// The release of this repository that JitPack builds the SDK from.
-val sdkVersion = "v0.2.0"
+val sdkVersion = "0.2.1"
 
 dependencies {
     // The SDK's modules, straight, as an app does that wants more control than NoctuleClient gives.
     // Published ones, like in any other app. -PlocalSdk builds against this checkout instead.
     for (module in listOf("noctule-core", "noctule-audio", "noctule-auth", "noctule-modem-ggwave")) {
         if (providers.gradleProperty("localSdk").isPresent) implementation(project(":$module"))
-        else implementation("com.github.aman0-007.noctule:$module:$sdkVersion")
+        else implementation("io.github.aman0-007:$module:$sdkVersion")
     }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)

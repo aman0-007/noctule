@@ -10,18 +10,8 @@ Send texts and tickets between nearby phones with sound. No internet, no Bluetoo
 
 ## 1. Install
 
-The package is not on npm yet. Until then, make a file from it once:
-
 ```sh
-git clone --branch v0.2.0 https://github.com/aman0-007/noctule
-cd noctule/react-native
-npm pack
-```
-
-Then, in your app's folder:
-
-```sh
-npm install /path/to/noctule/react-native/react-native-noctule-0.2.0.tgz
+npm install react-native-noctule
 ```
 
 In `android/build.gradle`:
@@ -151,7 +141,6 @@ A ticket lets someone in once. For a pass that may be used again, pass `singleUs
 |---|---|
 | `minSdkVersion … cannot be smaller than version 26` | Set `minSdkVersion = 26`, as in step 1 |
 | Error `unsupported` on an Android phone | Build the app again. Reloading JavaScript is not enough |
-| Gradle cannot find `com.github.aman0-007.noctule` | Add `maven { url = uri("https://jitpack.io") }` where your project lists its repositories |
 | Nobody replies | Hold the phones within 20 cm, take off thick cases, and check that the other phone is listening |
 | "Disconnect your headphones" | The sound must come from the phone's own speaker |
 | Nothing is heard in the background | Android gives hidden apps silence. Listen while your screen is visible |

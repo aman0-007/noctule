@@ -10,15 +10,8 @@ Send texts and tickets between nearby phones with sound. No internet, no Bluetoo
 
 ## 1. Install
 
-In `pubspec.yaml`:
-
-```yaml
-dependencies:
-  noctule:
-    git:
-      url: https://github.com/aman0-007/noctule
-      path: flutter
-      ref: v0.2.0
+```sh
+flutter pub add noctule
 ```
 
 In `android/app/build.gradle.kts`:
@@ -170,7 +163,6 @@ A ticket lets someone in once. For a pass that may be used again, pass `singleUs
 | What you see | What to do |
 |---|---|
 | `minSdkVersion … cannot be smaller than version 26` | Set `minSdk = 26`, as in step 1 |
-| Gradle cannot find `com.github.aman0-007.noctule` | Add `maven("https://jitpack.io")` where your project lists its repositories |
 | Nobody replies | Hold the phones within 20 cm, take off thick cases, and check that the other phone is listening |
 | "Disconnect your headphones" | The sound must come from the phone's own speaker |
 | Nothing is heard in the background | Android gives hidden apps silence. Listen while your screen is visible |

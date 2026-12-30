@@ -76,7 +76,7 @@ of the SDK directly, as an example of that:
 ### Build
 
 ```bash
-./gradlew :noctule-eeko:assembleRelease             # with the SDK from JitPack
+./gradlew :noctule-eeko:assembleRelease             # with the SDK from Maven Central
 ./gradlew -PlocalSdk :noctule-eeko:assembleDebug    # with the SDK from this checkout
 ./gradlew -PlocalSdk :noctule-eeko:connectedDebugAndroidTest   # two simulated phones, real modem
 ```

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release-*"]
     paths-ignore: ["website/**", ".github/workflows/website.yml"]
   pull_request:
     branches: [main]

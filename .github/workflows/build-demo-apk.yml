@@ -43,8 +43,8 @@ jobs:
             "platforms;android-36" \
             "build-tools;35.0.0"
 
-      - name: Wait for JitPack to build the SDK
-        run: .github/scripts/wait-for-jitpack.sh noctule-demo
+      - name: Wait until the SDK is on Maven Central
+        run: .github/scripts/wait-for-sdk.sh noctule-demo
 
       - name: Lint and build debug & release APKs
         run: |

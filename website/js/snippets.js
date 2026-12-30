@@ -1,9 +1,12 @@
 export const snippets = [
-  { name: 'Install', code: `// settings.gradle.kts, inside dependencyResolutionManagement { repositories { ... } }
-maven { url = uri("https://jitpack.io") }
+  { name: 'Install', code: `// Kotlin, in app/build.gradle.kts
+implementation("io.github.aman0-007:noctule-android:0.2.1")
 
-// app/build.gradle.kts
-implementation("com.github.aman0-007.noctule:noctule-android:v0.2.0")` },
+// Flutter
+flutter pub add noctule
+
+// React Native
+npm install react-native-noctule` },
   { name: 'Message', code: `val noctule = NoctuleClient(context) // noctule.close() when done
 
 // One phone listens

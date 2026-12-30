@@ -39,10 +39,4 @@ The microphone tests are skipped until the test app has the microphone permissio
 
 ## Make a release
 
-1. Put the new version in `gradle.properties`, the guides, both packages and the two apps. Search for the old number
-   to find every place.
-2. Write what changed in `CHANGELOG.md`, under a heading such as `## v0.3.0`.
-3. Push the commit and its tag together: `git push --atomic origin main v0.3.0`.
-
-The rest happens by itself: JitPack builds the version, `publish.yml` creates the GitHub release, and the app is built
-again and put on the website. For a change to the website alone, run **Publish website**.
+See [RELEASING.md](RELEASING.md).

@@ -4,18 +4,6 @@ Send texts and tickets between nearby phones with sound. You need Android 8 or n
 
 ## 1. Install
 
-In `settings.gradle.kts`, add JitPack to the repositories that are already there:
-
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven("https://jitpack.io") // add this line
-    }
-}
-```
-
 In `app/build.gradle.kts`:
 
 ```kotlin
@@ -26,12 +14,12 @@ android {
 }
 
 dependencies {
-    implementation("com.github.aman0-007.noctule:noctule-android:v0.2.0")
+    implementation("io.github.aman0-007:noctule-android:0.2.1")
 }
 ```
 
-[All versions](https://github.com/aman0-007/noctule/releases). Do not use `v0.1.0`: it has no texts, and can fail to
-play sound.
+It comes from Maven Central, which Android projects already use.
+[All versions](https://github.com/aman0-007/noctule/releases).
 
 ## 2. Send your first message
 
@@ -177,7 +165,7 @@ A ticket lets someone in once. For a pass that may be used again, add `policy = 
 
 | What you see | What to do |
 |---|---|
-| Gradle cannot find `noctule-android` | Check that JitPack is in `settings.gradle.kts` |
+| Gradle cannot find `noctule-android` | Check that `mavenCentral()` is in `settings.gradle.kts` |
 | Nobody replies | Hold the phones within 20 cm, take off thick cases, and check that the other phone is listening |
 | "Disconnect your headphones" | The sound must come from the phone's own speaker |
 | Nothing is heard in the background | Android gives hidden apps silence. Listen while your screen is visible |
@@ -201,7 +189,7 @@ Read [Before you go live](GOING_LIVE.md). R8 and ProGuard need no extra rules.
 | `noctule-auth` | Keys, signatures and the list of used tickets |
 
 ```kotlin
-implementation("com.github.aman0-007.noctule:noctule-audio:v0.2.0")
+implementation("io.github.aman0-007:noctule-audio:0.2.1")
 ```
 
 </details>

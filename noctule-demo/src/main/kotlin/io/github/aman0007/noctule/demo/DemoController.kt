@@ -36,7 +36,7 @@ internal enum class DemoFlow(val label: String) {
 }
 
 /**
- * Uses [NoctuleClient] from JitPack (`com.github.aman0-007.noctule:noctule-android`) with a
+ * Uses [NoctuleClient] from Maven Central (`io.github.aman0-007:noctule-android`) with a
  * fixed, clearly-marked DEMO issuer key so two phones can test offline proximity verification
  * immediately.
  */

@@ -1,74 +1,120 @@
-name: Publish Packages
+name: Publish
 
+# Pushing a tag such as v0.3.0 publishes that version everywhere. RELEASING.md says how to set this up.
+# Safe to run again: what is already published is skipped.
 on:
   push:
-    tags:
-      - "v*"
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Version to publish (defaults to NOCTULE_VERSION in gradle.properties)"
-        required: false
-        type: string
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  publish:
-    name: Publish SDK modules to GitHub Packages
+  check:
+    name: Check the version
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      central: ${{ steps.check.outputs.central }}
+      npm: ${{ steps.check.outputs.npm }}
+      pub: ${{ steps.check.outputs.pub }}
     steps:
       - uses: actions/checkout@v4
+      - id: check
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -qx "NOCTULE_VERSION=$version" gradle.properties
+          grep -qx "version: $version" flutter/pubspec.yaml
+          test "$(jq -r .version react-native/package.json)" = "$version"
+          grep -qx "## v$version" CHANGELOG.md
+          grep -qx "## $version" flutter/CHANGELOG.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
+          # Prints true for a version that still has to be published.
+          # The stores take the first version of a package only from a person, so a new package is skipped.
+          missing() {
+            local package version
+            package=$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' "$1") || return 1
+            version=$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' "$2") || return 1
+            case $package-$version in
+              404-*) echo "::warning::$1 does not exist yet. Publish the first version by hand, see RELEASING.md." >&2; echo false ;;
+              200-404) echo true ;;
+              200-200) echo false ;;
+              *) echo "::error::Unexpected answers $package and $version from $1" >&2; return 1 ;;
+            esac
+          }
+          sdk="https://repo1.maven.org/maven2/io/github/aman0-007/noctule-android/$version/noctule-android-$version.pom"
+          npm="https://registry.npmjs.org/react-native-noctule"
+          pub="https://pub.dev/api/packages/noctule"
+          if curl -sfL -o /dev/null "$sdk"; then central=false; else central=true; fi
+          npm=$(missing "$npm" "$npm/$version")
+          pub=$(missing "$pub" "$pub/versions/$version")
+          printf '%s\n' "central=$central" "npm=$npm" "pub=$pub" | tee -a "$GITHUB_OUTPUT"
+
+  central:
+    name: Kotlin library to Maven Central
+    needs: check
+    if: needs.check.outputs.central == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
-
       - uses: gradle/actions/setup-gradle@v4
-
       - name: Install Android SDK components
         run: |
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null
-          "$SDKMANAGER" --install \
-            "platforms;android-36" \
-            "build-tools;35.0.0" \
-            "ndk;28.2.13676358" \
-            "cmake;3.22.1"
-
-      - name: Resolve version
-        id: version
-        run: |
-          if [ -n "${{ inputs.version }}" ]; then
-            echo "value=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
-          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "value=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
-          else
-            DEFAULT_VERSION="$(grep '^NOCTULE_VERSION=' gradle.properties | cut -d= -f2)"
-            echo "value=${DEFAULT_VERSION}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish all 5 SDK modules
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - name: Build and sign
         env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          ./gradlew \
-            -PNOCTULE_VERSION="${{ steps.version.outputs.value }}" \
-            :noctule-core:publishReleasePublicationToGitHubPackagesRepository \
-            :noctule-audio:publishReleasePublicationToGitHubPackagesRepository \
-            :noctule-auth:publishReleasePublicationToGitHubPackagesRepository \
-            :noctule-modem-ggwave:publishReleasePublicationToGitHubPackagesRepository \
-            :noctule-android:publishReleasePublicationToGitHubPackagesRepository \
-            --stacktrace
+          test -n "$SIGNING_KEY" || { echo "The secret SIGNING_KEY is missing, see RELEASING.md"; exit 1; }
+          ./gradlew publishReleasePublicationToBundleRepository --stacktrace
+      - name: Publish
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: .github/scripts/publish-to-maven-central.sh build/maven-central "noctule-${{ needs.check.outputs.version }}"
+
+  # The two packages need the Kotlin library, so they wait for it.
+  npm:
+    name: React Native package to npm
+    needs: [check, central]
+    if: "!cancelled() && needs.central.result != 'failure' && needs.check.outputs.npm == 'true'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusts this workflow, so there is no password.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@11
+      - run: npm publish --access public
+        working-directory: react-native
+
+  pub:
+    name: Flutter package to pub.dev
+    needs: [check, central]
+    if: "!cancelled() && needs.central.result != 'failure' && needs.check.outputs.pub == 'true'"
+    permissions:
+      id-token: write # pub.dev trusts this repository, so there is no password.
+    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
+    with:
+      working-directory: flutter
 
   release:
-    name: Create the GitHub release
-    if: github.ref_type == 'tag'
-    needs: publish
+    name: GitHub release
+    needs: [check, central]
+    if: "!cancelled() && needs.check.result == 'success' && needs.central.result != 'failure'"
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -79,7 +125,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           awk -v heading="## $GITHUB_REF_NAME" '$0 == heading {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
-          grep -q . notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
           # It is there already if someone made the tag by creating a release on GitHub.
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 && action=edit || action=create
           gh release "$action" "$GITHUB_REF_NAME" --verify-tag --title "Noctule $GITHUB_REF_NAME" --notes-file notes.md

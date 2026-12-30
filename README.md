@@ -4,7 +4,9 @@
 
 <p align="center">
   <a href="https://github.com/aman0-007/noctule/actions/workflows/ci.yml"><img src="https://github.com/aman0-007/noctule/actions/workflows/ci.yml/badge.svg?branch=main" alt="Tests"></a>
-  <a href="https://jitpack.io/#aman0-007/noctule"><img src="https://jitpack.io/v/aman0-007/noctule.svg" alt="Newest release on JitPack"></a>
+  <a href="https://central.sonatype.com/artifact/io.github.aman0-007/noctule-android"><img src="https://img.shields.io/maven-central/v/io.github.aman0-007/noctule-android?label=Maven%20Central" alt="Version on Maven Central"></a>
+  <a href="https://pub.dev/packages/noctule"><img src="https://img.shields.io/pub/v/noctule?label=pub.dev" alt="Version on pub.dev"></a>
+  <a href="https://www.npmjs.com/package/react-native-noctule"><img src="https://img.shields.io/npm/v/react-native-noctule?label=npm" alt="Version on npm"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache_2.0-blue" alt="Licence: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/Android-8%2B-3ddc84" alt="Android 8 or newer">
 </p>
@@ -37,11 +39,11 @@ It needs no internet, no Bluetooth and no pairing. Only a speaker and a micropho
 
 Pick what your app is made with. Each guide takes you from nothing to a first message.
 
-| | Send | Listen | |
+| | Install | Send | |
 |---|---|---|---|
-| **Kotlin** | `noctule.send("Hello")` | `noctule.messages().collect { … }` | **[Kotlin guide →](docs/KOTLIN.md)** |
-| **Flutter** | `noctule.send('Hello')` | `noctule.messages().listen(…)` | **[Flutter guide →](flutter/README.md)** |
-| **React Native** | `Noctule.send('Hello')` | `Noctule.messages(…)` | **[React Native guide →](react-native/README.md)** |
+| **Kotlin** | `implementation("io.github.aman0-007:noctule-android:0.2.1")` | `noctule.send("Hello")` | **[Kotlin guide →](docs/KOTLIN.md)** |
+| **Flutter** | `flutter pub add noctule` | `noctule.send('Hello')` | **[Flutter guide →](flutter/README.md)** |
+| **React Native** | `npm install react-native-noctule` | `Noctule.send('Hello')` | **[React Native guide →](react-native/README.md)** |
 
 They all speak the same language, so a Flutter app can talk to a Kotlin app.
 
