@@ -1,13 +1,24 @@
-# Sonic SDK
+<p align="center">
+  <img src="docs/brand/icon.svg" alt="Sonic SDK icon: a wax seal with a bat on it" width="112">
+</p>
 
-Offline proximity verification between Android phones over near-ultrasonic sound. Work in progress.
+<h1 align="center">Sonic SDK</h1>
+
+<p align="center">
+  <img src="docs/brand/banner.png" alt="Eep, an orange bat, sends musical notes to Eeko, a teal bat with big ears" width="100%">
+</p>
+
+<p align="center"><strong>Eep</strong> talks, <strong>Eeko</strong> listens. <a href="sonic-eeko/README.md">Watch them pass a message between two phones.</a></p>
+
+Offline proximity verification between Android phones over near-ultrasonic sound. Work in progress: a first
+test between two real phones worked, but range, noise and different phone models have not been measured.
 See also the [wire format](docs/WIRE_FORMAT.md).
 
 | Module | Type | Status |
 |---|---|---|
 | `sonic-core` | Kotlin/JVM | Wire format, contracts and session state machines. |
-| `sonic-modem-ggwave` | Android library + NDK | `ggwave` v0.4.3 behind `AcousticModem`. Not yet tried on real speakers. |
-| `sonic-audio` | Android library, Kotlin only | Microphone, speaker, routing, volume and channel sensing. Not yet tried on real phones. |
+| `sonic-modem-ggwave` | Android library + NDK | `ggwave` v0.4.3 behind `AcousticModem`. |
+| `sonic-audio` | Android library, Kotlin only | Microphone, speaker, routing, volume and channel sensing. |
 | `sonic-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, redemption policies and the replay ledger. |
 | `sonic-android` | Android library (optional) | High-level `SonicClient` wrapper wiring all four modules into a simple API. |
 | `sonic-demo` | Android app | Small Kotlin test APK (`dev.sonicsdk.demo`) for testing between two phones. |

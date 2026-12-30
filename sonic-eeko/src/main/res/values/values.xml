@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Eeko</string>
     <color name="dusk">#FFB26B</color>
+    <color name="icon_background">#FF9C94</color>
     <style name="Eeko" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/dusk</item>
     </style>

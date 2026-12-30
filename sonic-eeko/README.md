@@ -1,3 +1,8 @@
+<p align="center">
+  <img src="../docs/brand/eep.svg" alt="Eep, an orange bat, shouting" width="220">
+  <img src="../docs/brand/eeko.svg" alt="Eeko, a teal bat, listening" width="220">
+</p>
+
 # Eeko
 
 Type a message on one phone, and another phone hears it. No internet, no Bluetooth, no pairing. Two cartoon
