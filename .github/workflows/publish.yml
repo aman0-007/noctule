@@ -64,3 +64,22 @@ jobs:
             :noctule-modem-ggwave:publishReleasePublicationToGitHubPackagesRepository \
             :noctule-android:publishReleasePublicationToGitHubPackagesRepository \
             --stacktrace
+
+  release:
+    name: Create the GitHub release
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the notes for this version from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v heading="## $GITHUB_REF_NAME" '$0 == heading {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          grep -q . notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+          # It is there already if someone made the tag by creating a release on GitHub.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 && action=edit || action=create
+          gh release "$action" "$GITHUB_REF_NAME" --verify-tag --title "Noctule $GITHUB_REF_NAME" --notes-file notes.md

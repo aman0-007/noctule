@@ -18,6 +18,7 @@ dependencies:
     git:
       url: https://github.com/aman0-007/noctule
       path: flutter
+      ref: v0.2.0
 ```
 
 In `android/app/build.gradle.kts`:

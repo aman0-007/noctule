@@ -50,8 +50,8 @@ kotlin {
     }
 }
 
-// The commit of this repository that JitPack builds the SDK from.
-val sdkVersion = "d8b3b0e372"
+// The release of this repository that JitPack builds the SDK from.
+val sdkVersion = "v0.2.0"
 
 dependencies {
     // The SDK's modules, straight, as an app does that wants more control than NoctuleClient gives.

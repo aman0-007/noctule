@@ -1,0 +1,34 @@
+# Changes
+
+## v0.2.0
+
+**New**
+
+- Texts: `send` and `messages`, up to 280 bytes, with long ones sent in parts.
+- Packages for [Flutter](https://github.com/aman0-007/noctule/blob/main/flutter/README.md) and
+  [React Native](https://github.com/aman0-007/noctule/blob/main/react-native/README.md), for Android.
+- Crowds and roll calls: a gate calls waiting phones one by one.
+- Sounds repeat until they are answered, louder each time and slower if needed, with live progress.
+- Plain advice when something is wrong, such as "Disconnect your headphones".
+- Listening goes on by itself after a phone call.
+- Apache 2.0 licence.
+
+**Fixed**
+
+- Sound could fail to play, or stall when it was forced to the speaker.
+- Background noise kept phones from sending.
+- Closing the client while it was in use.
+
+**Changed**
+
+- The project is now called Noctule. The coordinates are `com.github.aman0-007.noctule`, and `SonicClient` is
+  `NoctuleClient`.
+
+**Good to know**
+
+- Android 8 or newer only. There is no iPhone version yet.
+- About 20 cm was the most in the first tests, and few phone models have been tried.
+
+## v0.1.0
+
+First version, under the name Sonic SDK. Do not use it: it can fail to play sound.

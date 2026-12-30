@@ -13,7 +13,7 @@ Send texts and tickets between nearby phones with sound. No internet, no Bluetoo
 The package is not on npm yet. Until then, make a file from it once:
 
 ```sh
-git clone https://github.com/aman0-007/noctule
+git clone --branch v0.2.0 https://github.com/aman0-007/noctule
 cd noctule/react-native
 npm pack
 ```
@@ -21,7 +21,7 @@ npm pack
 Then, in your app's folder:
 
 ```sh
-npm install /path/to/noctule/react-native/react-native-noctule-0.1.0.tgz
+npm install /path/to/noctule/react-native/react-native-noctule-0.2.0.tgz
 ```
 
 In `android/build.gradle`:

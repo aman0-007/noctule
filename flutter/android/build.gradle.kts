@@ -31,5 +31,5 @@ android {
 }
 
 dependencies {
-    implementation("com.github.aman0-007.noctule:noctule-android:${localVersion ?: "d8b3b0e372"}")
+    implementation("com.github.aman0-007.noctule:noctule-android:${localVersion ?: "v0.2.0"}")
 }

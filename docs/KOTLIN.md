@@ -26,11 +26,12 @@ android {
 }
 
 dependencies {
-    implementation("com.github.aman0-007.noctule:noctule-android:d8b3b0e372")
+    implementation("com.github.aman0-007.noctule:noctule-android:v0.2.0")
 }
 ```
 
-`d8b3b0e372` is the version. Do not use `v0.1.0`: it is older, has no texts, and can fail to play sound.
+[All versions](https://github.com/aman0-007/noctule/releases). Do not use `v0.1.0`: it has no texts, and can fail to
+play sound.
 
 ## 2. Send your first message
 
@@ -200,7 +201,7 @@ Read [Before you go live](GOING_LIVE.md). R8 and ProGuard need no extra rules.
 | `noctule-auth` | Keys, signatures and the list of used tickets |
 
 ```kotlin
-implementation("com.github.aman0-007.noctule:noctule-audio:d8b3b0e372")
+implementation("com.github.aman0-007.noctule:noctule-audio:v0.2.0")
 ```
 
 </details>

@@ -39,8 +39,10 @@ The microphone tests are skipped until the test app has the microphone permissio
 
 ## Make a release
 
-1. Push a tag, such as `v0.2.0`. JitPack builds it when someone first asks for it, and `publish.yml` puts it on
-   GitHub Packages.
-2. Put the new version in the guides, in `flutter/android/build.gradle.kts`, in `react-native/android/build.gradle`
-   and in the two apps.
-3. Run the **Publish website** workflow. It updates the site and the app download.
+1. Put the new version in `gradle.properties`, the guides, both packages and the two apps. Search for the old number
+   to find every place.
+2. Write what changed in `CHANGELOG.md`, under a heading such as `## v0.3.0`.
+3. Push the commit and its tag together: `git push --atomic origin main v0.3.0`.
+
+The rest happens by itself: JitPack builds the version, `publish.yml` creates the GitHub release, and the app is built
+again and put on the website. For a change to the website alone, run **Publish website**.
