@@ -14,6 +14,7 @@ import dev.sonicsdk.core.fakes.FakeModem
 import dev.sonicsdk.core.session.ChallengeEvent
 import dev.sonicsdk.core.session.ChallengeOutcome
 import dev.sonicsdk.core.session.ResponderEvent
+import dev.sonicsdk.core.session.SendResult
 import dev.sonicsdk.core.session.SessionState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
@@ -127,6 +128,22 @@ class SonicClientTest {
         assertIs<ChallengeOutcome.Verified>(outcome)
         assertTrue(events.any { it is ChallengeEvent.Issued })
         assertTrue(events.any { it is ChallengeEvent.Accepted })
+    }
+
+    @Test
+    fun `send and messages work both ways on listening phones`() = runTest {
+        val air = FakeAir(testScheduler)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val phones = List(2) { testClient(air, dispatcher) }
+        val heard = List(2) { mutableListOf<String>() }
+        val jobs = List(2) { i -> launch(dispatcher) { phones[i].messages().collect { heard[i] += it } } }
+        delay(50)
+
+        assertEquals(SendResult.Delivered, phones[0].send("Hello"))
+        assertEquals(SendResult.Delivered, phones[1].send("Hi!"))
+        jobs.forEach { it.cancelAndJoin() }
+
+        assertEquals(listOf(listOf("Hi!"), listOf("Hello")), heard)
     }
 
     @Test

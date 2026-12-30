@@ -15,8 +15,11 @@ MACs.
 | TOKEN | 1 | 24 | `window(1) subjectId(6) nonce(4) mac(8)` |
 | ACK | 2 | 12 | `status(1) mac(6)` |
 | CHALLENGE | 3 | 12 | `nonce(7)` |
+| TEXT | 4 | 24 | `info(1) nonce(2) text(16)` |
+| TEXT_LONG | 5 | 44 | `info(1) nonce(2) text(36)` |
+| TEXT_ACK | 6 | 12 | `digest(7)` |
 
-Type codes 0 and 4-15 are reserved. The 44-byte `LONG` frame class is reserved for multi-frame Ed25519.
+Type codes 0 and 7-15 are reserved.
 
 ACK status: 1 verified, 2 already redeemed, 3 expired, 4 denied. Receivers ignore unknown codes.
 
@@ -80,6 +83,20 @@ With the same test inputs above and `challengeNonce = a1b2c3d4e5f607`
 |---|---|---|
 | challenge token frame | `441234c00102030405abdeadbeef479ab573d6615ba74e49` | `441234c00102030405abdeadbeefc176fae087e8e1f533f5` |
 | ACK frame | `4812340169594b1b8799441b` | `48123401fe28666ec8084673` |
+
+## Text messages
+
+Plain texts, with no MAC. Anyone nearby can read, send or replay one. `domainId` holds the channel.
+
+- `info`: the top bit asks for a reply, the next bit is 0, and the low 6 bits hold the length of the text in bytes.
+- `nonce`: random for each message. Repeats of the same message keep it, so receivers can drop them.
+- `text`: UTF-8, padded with zeros. A text of up to 16 bytes uses `TEXT`, a longer one `TEXT_LONG`.
+- `digest`: the first 7 bytes of the SHA-256 of the whole text frame, CRC included.
+
+"Hi" on channel 1 with nonce `abcd`, asking for a reply, is
+`50000182abcd48690000000000000000000000000000e06f`. The reply starts with `58000163bb29221de55a`, then its CRC.
+
+Receivers that only know tokens ignore these types, and text receivers ignore tokens.
 
 ## Token lifecycle at a validator
 

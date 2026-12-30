@@ -5,10 +5,10 @@ public enum class FrameClass(public val bytes: Int) {
     /** ACK and challenge frames. */
     SHORT(12),
 
-    /** Token frames. */
+    /** Token and short text frames. */
     STANDARD(24),
 
-    /** Reserved for multi-frame Ed25519. No v1 frame type uses it. */
+    /** Longer text frames. */
     LONG(44),
     ;
 
@@ -19,11 +19,14 @@ public enum class FrameClass(public val bytes: Int) {
     }
 }
 
-/** The 4-bit type field. Codes 0 and 4-15 are reserved. */
+/** The 4-bit type field. Codes 0 and 7-15 are reserved. */
 public enum class FrameType(internal val code: Int, public val frameClass: FrameClass) {
     TOKEN(1, FrameClass.STANDARD),
     ACK(2, FrameClass.SHORT),
     CHALLENGE(3, FrameClass.SHORT),
+    TEXT(4, FrameClass.STANDARD),
+    TEXT_LONG(5, FrameClass.LONG),
+    TEXT_ACK(6, FrameClass.SHORT),
     ;
 
     internal companion object {
@@ -32,7 +35,7 @@ public enum class FrameType(internal val code: Int, public val frameClass: Frame
 }
 
 /**
- * One protocol frame. [body] is opaque here; see [TokenBody], [AckBody] and [ChallengeBody].
+ * One protocol frame. [body] is opaque here; see [TokenBody], [AckBody], [ChallengeBody] and [TextBody].
  * Immutable: byte arrays are copied on the way in and out.
  */
 public class Frame private constructor(

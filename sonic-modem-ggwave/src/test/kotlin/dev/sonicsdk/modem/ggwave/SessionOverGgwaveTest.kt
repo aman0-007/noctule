@@ -9,9 +9,12 @@ import dev.sonicsdk.core.auth.AuthResult
 import dev.sonicsdk.core.auth.FrameAuthenticator
 import dev.sonicsdk.core.modem.ModemProfile
 import dev.sonicsdk.core.session.AckMode
+import dev.sonicsdk.core.session.MessageConfig
+import dev.sonicsdk.core.session.MessageSession
 import dev.sonicsdk.core.session.ResponderConfig
 import dev.sonicsdk.core.session.ResponderEvent
 import dev.sonicsdk.core.session.ResponderSession
+import dev.sonicsdk.core.session.SendResult
 import dev.sonicsdk.core.session.SenderSession
 import dev.sonicsdk.core.session.SessionState
 import dev.sonicsdk.core.wire.AckBody
@@ -83,6 +86,25 @@ class SessionOverGgwaveTest {
 
         override fun verifyAck(sentToken: Frame, ack: Frame) = AckBody.parse(ack)
             ?.takeIf { it.mac.contentEquals(TokenBody.parse(sentToken).mac.copyOf(6)) }?.status
+    }
+
+    @Test
+    fun textsCrossTheRealModemBothWaysWhileBothPhonesListen() {
+        for (profile in ModemProfile.entries) for (seed in 1..3) runTest {
+            val room = Room(testScheduler)
+            val clock = MonotonicClock { testScheduler.currentTime * 1_000_000 }
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val modem = GgwaveModem()
+            val config = MessageConfig(channel = 7, profile = profile, maxAttempts = 1)
+            val heard = List(2) { mutableListOf<String>() }
+            val phones = List(2) { MessageSession(modem, Port(room), Sensor, config, clock, Random(seed + it), dispatcher) }
+            for (i in 0..1) backgroundScope.launch { phones[i].messages().collect { heard[i] += it } }
+            delay(seed * 7L)
+
+            assertEquals(SendResult.Delivered, phones[0].send("Hello"), "$profile")
+            assertEquals(SendResult.Delivered, phones[1].send("A longer text 36 bytes of it, नम"), "$profile")
+            assertEquals(listOf(listOf("A longer text 36 bytes of it, नम"), listOf("Hello")), heard, "$profile")
+        }
     }
 
     @Test

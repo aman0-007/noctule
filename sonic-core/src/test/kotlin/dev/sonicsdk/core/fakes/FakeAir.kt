@@ -72,6 +72,7 @@ class FakePort(private val air: FakeAir) : PcmPort {
         private set
 
     override val input: Flow<PcmChunk> = flow {
+        check(openMics == 0) { "Microphone is already being captured" } // As on Android.
         openMics++
         try {
             if (micSilentlyDead) kotlinx.coroutines.awaitCancellation()

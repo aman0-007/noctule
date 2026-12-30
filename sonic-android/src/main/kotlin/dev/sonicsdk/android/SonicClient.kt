@@ -30,12 +30,16 @@ import dev.sonicsdk.core.session.ChallengeResponderConfig
 import dev.sonicsdk.core.session.ChallengeResponderSession
 import dev.sonicsdk.core.session.ChallengeSenderConfig
 import dev.sonicsdk.core.session.ChallengeSenderSession
+import dev.sonicsdk.core.session.MessageConfig
+import dev.sonicsdk.core.session.MessageSession
 import dev.sonicsdk.core.session.ResponderConfig
 import dev.sonicsdk.core.session.ResponderEvent
 import dev.sonicsdk.core.session.ResponderSession
+import dev.sonicsdk.core.session.SendResult
 import dev.sonicsdk.core.session.SenderSession
 import dev.sonicsdk.core.session.SessionConfig
 import dev.sonicsdk.core.session.SessionState
+import dev.sonicsdk.core.wire.TextBody
 import dev.sonicsdk.modem.ggwave.GgwaveModem
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
@@ -52,6 +56,8 @@ public data class SonicConfig(
     val audio: AudioConfig = AudioConfig(),
     val replayDatabaseName: String = DEFAULT_REPLAY_DATABASE,
     val keepReplayUntilSynced: Boolean = false,
+    /** For [SonicClient.send] and [SonicClient.messages]. */
+    val messages: MessageConfig = MessageConfig(),
 ) {
     public companion object {
         public const val DEFAULT_REPLAY_DATABASE: String = "sonic-replay.db"
@@ -86,13 +92,22 @@ public class SonicClient internal constructor(
     private val closeOwnedResources: () -> Unit,
     private val clock: MonotonicClock = MonotonicClock.SYSTEM,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    messageConfig: MessageConfig = MessageConfig(),
 ) : AutoCloseable {
+
+    // One session for both directions, so that it can pause listening while it sends.
+    private val texts by lazy {
+        MessageSession(
+            modem, port, sensorFactory(messageConfig.profile), messageConfig, clock, dispatcher = dispatcher,
+        )
+    }
 
     public constructor(context: Context, config: SonicConfig = SonicConfig()) : this(
         OwnedComponents(context.applicationContext, config),
+        config.messages,
     )
 
-    private constructor(owned: OwnedComponents) : this(
+    private constructor(owned: OwnedComponents, messageConfig: MessageConfig) : this(
         modem = owned.modem,
         port = owned.port,
         replayStore = owned.replayStore,
@@ -106,10 +121,33 @@ public class SonicClient internal constructor(
             owned.modem.close()
             owned.replayStore.close()
         },
+        messageConfig = messageConfig,
     )
 
     /** Checks microphone permission and audio routing without touching hardware. Null means ready. */
     public fun preflight(): AudioProblem? = preflightCheck()
+
+    /**
+     * Plays a short text for nearby phones that collect [messages], and waits for one to reply.
+     * Works while this phone is collecting [messages] too.
+     *
+     * Texts are not encrypted or signed: anyone nearby can read or send them. For tickets, payments or
+     * attendance use [sendToken].
+     *
+     * @param text up to [MAX_TEXT_BYTES] bytes of UTF-8: 36 plain English letters, or about 12 Hindi ones
+     * @param waitForReply pass false when many phones listen, because their replies would drown each
+     *   other out. The result is then [SendResult.Sent].
+     * @throws IllegalArgumentException if [text] is empty or too long
+     */
+    public suspend fun send(text: String, waitForReply: Boolean = true): SendResult =
+        texts.send(text, waitForReply)
+
+    /**
+     * Texts heard from nearby phones, each delivered once. Replies to the senders by itself. The
+     * microphone stays open until collection is cancelled. Only one collection at a time, and not
+     * together with [listen] or [listenForChallenges].
+     */
+    public fun messages(): Flow<String> = texts.messages()
 
     /**
      * Sends one signed token over near-ultrasonic sound and waits for a signed acoustic ACK.
@@ -274,4 +312,9 @@ public class SonicClient internal constructor(
 
     /** Releases the modem, audio port, and replay database owned by this client. */
     override fun close(): Unit = closeOwnedResources()
+
+    public companion object {
+        /** The longest text [send] accepts, in bytes of UTF-8. */
+        public const val MAX_TEXT_BYTES: Int = TextBody.MAX_TEXT_BYTES
+    }
 }
