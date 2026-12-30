@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.aman0007.noctule.eeko"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -51,7 +51,7 @@ dependencies {
     if (providers.gradleProperty("localSdk").isPresent) {
         implementation(project(":noctule-android"))
     } else {
-        implementation("com.github.aman0-007.sonic-sdk:noctule-android:020cdac833")
+        implementation("com.github.aman0-007.noctule:noctule-android:020cdac833")
     }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)

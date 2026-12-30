@@ -14,7 +14,7 @@ dependencyResolutionManagement {
         maven {
             url = uri("https://jitpack.io")
             content {
-                includeGroup("com.github.aman0-007.sonic-sdk")
+                includeGroup("com.github.aman0-007.noctule")
             }
         }
     }

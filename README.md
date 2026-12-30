@@ -34,7 +34,7 @@ Android 8 (API 26) or newer, on both phones.
 maven { url = uri("https://jitpack.io") }
 
 // app/build.gradle.kts
-implementation("com.github.aman0-007.sonic-sdk:noctule-android:020cdac833")
+implementation("com.github.aman0-007.noctule:noctule-android:020cdac833")
 ```
 
 **2. Ask for the microphone** (the SDK's manifest already declares `RECORD_AUDIO`)
@@ -99,7 +99,7 @@ If a phone call or another app takes the microphone, listening waits and goes on
 | `noctule-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, redemption policies and the replay ledger. |
 | `noctule-android` | Android library (optional) | High-level `NoctuleClient` wrapper wiring all four modules into a simple API. |
 | `noctule-demo` | Android app | Small Kotlin test APK (`io.github.aman0007.noctule.demo`) for testing between two phones. |
-| `noctule-eeko` | Android app | [Eeko](noctule-eeko/README.md): type a text, and two cartoon bats show every step of its trip by sound. |
+| `noctule-eeko` | Android app | [The Noctule app](noctule-eeko/README.md): type a text, and two cartoon bats show every step of its trip by sound. |
 
 ## Using in your Android app
 
@@ -125,7 +125,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:noctule-android:020cdac833")
+    implementation("com.github.aman0-007.noctule:noctule-android:020cdac833")
 }
 ```
 
@@ -171,10 +171,10 @@ for each phone that is there.
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:noctule-core:020cdac833")         // JVM or Android, standalone
-    implementation("com.github.aman0-007.sonic-sdk:noctule-modem-ggwave:020cdac833") // modem + noctule-core only
-    implementation("com.github.aman0-007.sonic-sdk:noctule-audio:020cdac833")        // audio + noctule-core only
-    implementation("com.github.aman0-007.sonic-sdk:noctule-auth:020cdac833")         // auth + replay DB + noctule-core only
+    implementation("com.github.aman0-007.noctule:noctule-core:020cdac833")         // JVM or Android, standalone
+    implementation("com.github.aman0-007.noctule:noctule-modem-ggwave:020cdac833") // modem + noctule-core only
+    implementation("com.github.aman0-007.noctule:noctule-audio:020cdac833")        // audio + noctule-core only
+    implementation("com.github.aman0-007.noctule:noctule-auth:020cdac833")         // auth + replay DB + noctule-core only
 }
 ```
 
@@ -184,7 +184,7 @@ All 5 library modules are also published as `io.github.aman0007.noctule:<module>
 
 ```kotlin
 maven {
-    url = uri("https://maven.pkg.github.com/aman0-007/sonic-sdk")
+    url = uri("https://maven.pkg.github.com/aman0-007/noctule")
     credentials {
         username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
         password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
@@ -200,7 +200,7 @@ maven {
    git push origin v0.1.0
    ```
    *(This also triggers `.github/workflows/publish.yml` to publish to GitHub Packages.)*
-2. Open https://jitpack.io, enter `aman0-007/sonic-sdk`, click **Look up**, and click **Get it** next to the tag.
+2. Open https://jitpack.io, enter `aman0-007/noctule`, click **Look up**, and click **Get it** next to the tag.
 3. Build configuration lives in `jitpack.yml` (OpenJDK 21, Android SDK 36, NDK `28.2.13676358`, CMake `3.22.1`; excludes the two apps).
 4. Optional: add a GitHub webhook to `https://jitpack.io/api/webhooks` (`application/json`) to build snapshots on push.
 

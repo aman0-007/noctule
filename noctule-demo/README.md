@@ -2,7 +2,7 @@
 
 Small Kotlin Android app for testing `noctule` between two phones over real speakers and microphones.
 
-This app consumes the published SDK from **JitPack** (`com.github.aman0-007.sonic-sdk:noctule-android`) via `NoctuleClient`, so building it requires no NDK or CMake.
+This app consumes the published SDK from **JitPack** (`com.github.aman0-007.noctule:noctule-android`) via `NoctuleClient`, so building it requires no NDK or CMake.
 
 > **Demo only:** uses a hardcoded test `IssuerKey` (`domainId = 0x1234`) so two phones can test immediately without a server. Never use a hardcoded key in production.
 

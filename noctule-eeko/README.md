@@ -3,7 +3,7 @@
   <img src="../docs/brand/eeko.svg" alt="Eeko, a teal bat, listening" width="220">
 </p>
 
-# Eeko
+# The Noctule app
 
 Type a message on one phone, and another phone hears it. No internet, no Bluetooth, no pairing. Two cartoon
 bats show what happens to your words on the way. Every number, seal and note on the screen is the real one.
@@ -22,7 +22,7 @@ If Eeko does not answer, Eep shouts again for about 20 seconds. Noise such as vo
 
 ## Try it
 
-1. Install Eeko on two phones. Turn off headphones on both.
+1. Install Noctule on two phones. Turn off headphones on both.
 2. On one, choose **Listen** and tap **Start listening**.
 3. On the other, type a message and tap **Send**. Start with the phones about 30 cm apart.
 
@@ -31,7 +31,7 @@ Tap the picture to skip ahead. At the end, tap any numbered dot to look at that 
 ## What it uses
 
 The SDK comes from JitPack, like in any other app: `GgwaveModem` for the notes and `AndroidPcmPort` for the
-speaker and microphone. SDK tokens carry ticket numbers, not text, so the parcel layout is Eeko's own
+speaker and microphone. SDK tokens carry ticket numbers, not text, so the parcel layout is this app's own
 ([Packet.kt](src/main/kotlin/io/github/aman0007/noctule/eeko/Packet.kt)). It does not use the SDK's tokens or replay ledger.
 
 - A message has room for 32 bytes: 32 English letters, or about 10 Hindi letters or 8 emoji.

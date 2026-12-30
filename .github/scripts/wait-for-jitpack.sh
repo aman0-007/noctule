@@ -4,7 +4,7 @@
 set -euo pipefail
 
 version=$(grep -oP 'noctule-android:\K[0-9a-zA-Z.-]+' "$1/build.gradle.kts")
-sdk="https://jitpack.io/com/github/aman0-007/sonic-sdk"
+sdk="https://jitpack.io/com/github/aman0-007/noctule"
 for _ in $(seq 40); do
   if curl -sfL --max-time 60 -o /dev/null "$sdk/noctule-android/$version/noctule-android-$version.pom"; then exit 0; fi
   sleep 20

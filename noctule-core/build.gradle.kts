@@ -45,9 +45,9 @@ publishing {
             pom {
                 name.set("Noctule Core")
                 description.set("Wire format, session state machines, and contracts for the Noctule proximity SDK.")
-                url.set("https://github.com/aman0-007/sonic-sdk")
+                url.set("https://github.com/aman0-007/noctule")
                 scm {
-                    url.set("https://github.com/aman0-007/sonic-sdk")
+                    url.set("https://github.com/aman0-007/noctule")
                 }
             }
         }
@@ -55,7 +55,7 @@ publishing {
     repositories {
         maven {
             name = "GitHubPackages"
-            url = uri("https://maven.pkg.github.com/aman0-007/sonic-sdk")
+            url = uri("https://maven.pkg.github.com/aman0-007/noctule")
             credentials {
                 username = System.getenv("GITHUB_ACTOR") ?: providers.gradleProperty("gpr.user").orNull
                 password = System.getenv("GITHUB_TOKEN") ?: providers.gradleProperty("gpr.key").orNull

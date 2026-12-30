@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Eeko</string>
+    <string name="app_name">Noctule</string>
     <color name="dusk">#FFB26B</color>
     <color name="icon_background">#FF9C94</color>
     <style name="Eeko" parent="android:Theme.Material.Light.NoActionBar">
