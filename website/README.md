@@ -11,11 +11,13 @@ python3 -m http.server 8000   # then open http://localhost:8000
 node --test test/core.test.mjs
 ```
 
-There is nothing to install or build. The microphone works only on `localhost` or `https`.
+There is nothing to install or build. The app download works only on the published site.
 
 ## Put it online
 
 In the repository settings, set **Pages → Source** to **GitHub Actions**. Then run the **Publish website** workflow.
+It also adds the newest APK from the **Build Noctule APK** workflow. GitHub keeps those for 90 days, so if it finds
+none, run that workflow first.
 
 ## Files
 
@@ -25,6 +27,6 @@ In the repository settings, set **Pages → Source** to **GitHub Actions**. Then
 | `js/act.js` | Steps a use case is made of: say, send a sound, send a text with repeats |
 | `js/stage.js`, `look.js`, `backdrops.js` | The stage, the bats and the scenery |
 | `js/room.js` | A simulated room: volume, noise, echo and sounds that overlap |
-| `js/phone.js`, `speaker.js` | The real microphone and speaker, to talk to the Noctule app |
+| `js/speaker.js` | Lets people hear the sounds, moved down to where ears work |
 | `js/wire.js` | Texts, tickets, calls and answers as bytes |
 | `js/modem.js`, `modem.wasm.js` | The SDK's modem. Rebuild it with `modem/build.sh` after changing the C++ code (needs Emscripten) |

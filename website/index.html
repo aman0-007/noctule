@@ -17,16 +17,11 @@
     <a href="#inside">How it works</a>
     <a href="#places">Uses</a>
     <a href="#trouble">Trouble</a>
-    <a href="#phone">Your phone</a>
+    <a href="#app">The app</a>
     <a href="#build">Build with it</a>
   </nav>
-  <label class="sound">Sound
-    <select id="sound">
-      <option value="off">Off</option>
-      <option value="ears">Lowered, so you can hear it</option>
-      <option value="real">Real, nearly silent</option>
-    </select>
-  </label>
+  <button id="sound" aria-pressed="false">Sound off</button>
+  <a class="button main" id="get" href="#app">Get the app</a>
   <canvas id="flight" aria-hidden="true"></canvas>
 </header>
 
@@ -108,29 +103,24 @@
   </div>
 </section>
 
-<section class="band moon" id="phone">
-  <div class="wide">
-    <h2>Try it with your phone</h2>
-    <p>Install the Noctule app, and this page can talk to it through your speaker and microphone. Turn the volume up and hold the phone about 30 cm away.</p>
-    <div class="pair">
-      <article style="--sky:var(--apricot)">
-        <canvas class="portrait" data-bat="eep" aria-hidden="true"></canvas>
-        <h3>From this page to the app</h3>
-        <ol><li>In the app, open <b>Listen</b> and tap <b>Start listening</b>.</li><li>Write something here and press Send.</li></ol>
-        <form id="to-phone"><input id="phone-text" aria-label="Message for the app" value="Hello from the web" autocomplete="off" enterkeyhint="send"><button class="dark">Send</button></form>
-        <p class="status" id="to-status" role="status">Ready.</p>
-      </article>
-      <article style="--sky:var(--sky-blue)">
-        <canvas class="portrait" data-bat="eeko" aria-hidden="true"></canvas>
-        <h3>From the app to this page</h3>
-        <ol><li>Press Start listening here and allow the microphone.</li><li>In the app, open <b>Talk</b>, write something and send it.</li></ol>
-        <button class="dark" id="from-phone">Start listening</button>
-        <div class="level" aria-hidden="true"><i id="level"></i></div>
-        <p class="status" id="from-status" role="status">Not listening.</p>
-        <ul id="heard" aria-label="Messages heard"></ul>
-      </article>
+<section class="band moon" id="app">
+  <div class="wide app">
+    <div class="get">
+      <h2>Get the Noctule app</h2>
+      <p>Eep and Eeko live in it too. Put it on two Android phones and send texts, tickets and roll calls between them, with no network.</p>
+      <p><a class="button main download" href="noctule.apk" download>Download for Android</a></p>
+      <ol>
+        <li>Open the file. Android asks if you trust apps from your browser, so allow it once.</li>
+        <li>Turn the volume up and hold the phones about 30 cm apart.</li>
+        <li>On one phone open <b>Listen</b> and tap <b>Start listening</b>. On the other, open <b>Talk</b>.</li>
+      </ol>
+      <p class="small">A free test version of about 2 MB, for Android 8 or newer. It does not come from the Play Store. If it will not install over an older one, remove that one first.</p>
+      <div class="scan"><img src="assets/qr.svg" alt="QR code that opens this page" width="112" height="112"><p>On a computer? Scan this with your phone.</p></div>
     </div>
-    <p class="small">Get the app from the newest <a href="https://github.com/aman0-007/noctule/actions/workflows/build-eeko-apk.yml">Noctule app build</a> on GitHub (you need to sign in). Some laptop speakers and Bluetooth speakers cannot play notes this high.</p>
+    <div class="demo">
+      <div class="stage" id="phones"></div>
+      <div class="hill"><p class="status" id="phones-status" role="status">Two phones, one message.</p><button class="main" id="phones-play">Play the demo</button></div>
+    </div>
   </div>
 </section>
 

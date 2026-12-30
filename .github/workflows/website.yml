@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read # to download the app
   contents: read
   pages: write
   id-token: write
@@ -28,6 +29,14 @@ jobs:
 
       - name: Test the sounds, tickets and texts
         run: node --test website/test/core.test.mjs
+
+      - name: Add the newest app for people to download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --workflow build-eeko-apk.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh run download "$run" --name noctule-release-apk --dir app
+          mv app/*.apk website/noctule.apk
 
       - uses: actions/configure-pages@v5
 

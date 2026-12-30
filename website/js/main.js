@@ -1,8 +1,7 @@
 import { Act } from './act.js';
-import { dusk, workshop } from './backdrops.js';
+import { dusk, phones, workshop } from './backdrops.js';
 import { COATS, INK, drawBat, noteColor } from './look.js';
 import { places } from './places.js';
-import { Phone } from './phone.js';
 import { voice } from './room.js';
 import { snippets } from './snippets.js';
 import { audio, play, speaker } from './speaker.js';
@@ -16,9 +15,11 @@ const element = (tag, props = {}, ...children) => {
   return made;
 };
 
-$('sound').addEventListener('change', (e) => {
-  speaker.mode = e.target.value;
-  if (speaker.mode !== 'off') audio();
+$('sound').addEventListener('click', () => {
+  speaker.on = !speaker.on;
+  $('sound').setAttribute('aria-pressed', speaker.on);
+  $('sound').textContent = speaker.on ? 'Sound on' : 'Sound off';
+  if (speaker.on) audio();
 });
 
 // The top: a message from Eep to Eeko
@@ -45,7 +46,6 @@ $('sound').addEventListener('change', (e) => {
   });
   $('say').addEventListener('submit', (e) => {
     e.preventDefault();
-    if (speaker.mode !== 'off') audio();
     if (fits()) send($('text').value.trim());
   });
   const fits = () => {
@@ -113,7 +113,7 @@ $('hear-notes').addEventListener('click', async () => {
   const start = performance.now();
   const { pcm, seconds } = shown;
   $('hear-notes').disabled = true;
-  const over = play(pcm, 1, { forEars: true });
+  const over = play(pcm);
   const step = () => {
     const share = (performance.now() - start) / 1000 / seconds;
     drawNotes(share);
@@ -241,95 +241,46 @@ $('hear-notes').addEventListener('click', async () => {
   }));
 }
 
-// A real phone
+// The app: two phones pass messages while you look at them
+
+{
+  const stage = new Stage($('phones'), { backdrop: phones });
+  const eep = stage.add({ x: 0.25, lift: 0.16, size: 0.3, max: 170, coat: COATS.eep });
+  const eeko = stage.add({ x: 0.75, lift: 0.16, size: 0.3, max: 170, coat: COATS.eeko });
+  const act = new Act(stage, $('phones-status'));
+  const chat = () => act.start(async (scene) => {
+    for (const [from, to, text] of [[eep, eeko, 'Where are you?'], [eeko, eep, 'By the red gate']]) {
+      scene.say(from, text);
+      scene.tell('One phone plays the message.');
+      await scene.wait(900);
+      scene.say(from, null);
+      await scene.text(from, to, text, {
+        onTold(told) {
+          scene.say(to, told, 'good');
+          scene.tell('The other one shows it, and answers that it arrived.');
+        },
+      });
+      from.mood = to.mood = 'happy';
+      await scene.wait(1400);
+      scene.say(to, null);
+    }
+    scene.tell('That is the whole app. Now try it on your own phones.');
+  });
+  $('phones-play').addEventListener('click', chat);
+  if (!calm.matches) {
+    new IntersectionObserver(([seen], observer) => {
+      if (!seen.isIntersecting) return;
+      observer.disconnect();
+      chat();
+    }, { threshold: 0.6 }).observe($('phones'));
+  }
+}
 
 const portraits = [...document.querySelectorAll('.portrait')].map((canvas) => {
   canvas.width = 400;
   canvas.height = 240;
   return { canvas, bat: { mood: canvas.dataset.mood ?? 'calm', coat: COATS[canvas.dataset.bat] } };
 });
-{
-  const [eep, eeko] = portraits.filter((p) => $('phone').contains(p.canvas)).map((p) => p.bat);
-  const phone = new Phone();
-  let sending;
-  let listening = false;
-  const micProblem = (e) => (e.name === 'NotAllowedError' ? 'The microphone is not allowed here.' : 'There is no microphone here.');
-  const stopListening = () => {
-    listening = false;
-    phone.onFrame = () => {};
-    phone.close();
-    phone.stream = null;
-    eeko.mood = 'calm';
-    $('level').style.width = 0;
-    $('from-phone').textContent = 'Start listening';
-    $('from-status').textContent = 'Not listening.';
-  };
-  $('to-phone').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const button = e.target.querySelector('button');
-    if (sending) return sending.abort();
-    const text = $('phone-text').value.trim();
-    const size = textBytes(text).length;
-    const status = $('to-status');
-    if (!size || size > MAX_TEXT_BYTES) return (status.textContent = 'Write between 1 and 280 letters.');
-    if (listening) stopListening();
-    audio();
-    sending = new AbortController();
-    button.textContent = 'Stop';
-    let note = '';
-    try {
-      await phone.open();
-    } catch (problem) {
-      note = `${micProblem(problem)} So this page cannot hear the answer. `;
-    }
-    try {
-      const result = await phone.send(text, ({ part, parts, n }) => {
-        eep.mood = 'shout';
-        status.textContent = `${note}Playing${parts > 1 ? ` part ${part} of ${parts}` : ''}${n > 1 ? `, try ${n}` : ''}…`;
-      }, sending.signal);
-      eep.mood = { delivered: 'happy', 'no reply': 'sad' }[result] ?? 'calm';
-      status.textContent = {
-        delivered: 'It got there! The app answered by sound.',
-        sent: `${note}Look at the phone: did the message arrive?`,
-        'no reply': 'No answer. Turn the volume up, move closer, and check that the app is listening.',
-        stopped: 'Stopped.',
-      }[result];
-    } finally {
-      phone.close();
-      phone.stream = null;
-      sending = null;
-      button.textContent = 'Send';
-    }
-  });
-  $('from-phone').addEventListener('click', async () => {
-    if (listening) return stopListening();
-    sending?.abort();
-    audio();
-    try {
-      await phone.open();
-    } catch (problem) {
-      eeko.mood = 'sad';
-      $('from-status').textContent = `${micProblem(problem)} Allow it in the browser, or open this website in its own tab.`;
-      return;
-    }
-    listening = true;
-    eeko.mood = 'listen';
-    $('from-phone').textContent = 'Stop listening';
-    $('from-status').textContent = 'All ears. Now send something from the app.';
-    phone.onSound = (samples) => {
-      const loud = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
-      $('level').style.width = `${Math.min(100, Math.max(0, (20 * Math.log10(loud + 1e-6) + 80) * 1.6))}%`;
-    };
-    phone.listen(({ text, part, parts, isNew }) => {
-      if (text !== null) {
-        $('heard').prepend(element('li', { textContent: text }));
-        $('from-status').textContent = 'Got one! Eeko is answering by sound.';
-        eeko.mood = 'happy';
-        setTimeout(() => listening && (eeko.mood = 'listen'), 3000);
-      } else if (isNew && parts) $('from-status').textContent = `Part ${part} of ${parts} is here.`;
-    });
-  });
-}
 
 // Code
 

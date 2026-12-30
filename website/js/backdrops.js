@@ -212,3 +212,15 @@ export const workshop = (state) => (c, w, g, t) => {
   }
   c.globalAlpha = 1;
 };
+
+export const phones = (c, w, g) => {
+  const pw = Math.min(w * 0.4, 230);
+  const ph = Math.min(g * 0.9, pw * 1.75);
+  for (const [x, screen] of [[w * 0.25, INK.apricot], [w * 0.75, INK.sky]]) {
+    const y = g - ph;
+    box(c, x - pw / 2, y, pw, ph, 28, INK.night);
+    box(c, x - pw / 2 + 9, y + 9, pw - 18, ph - 18, 20, screen);
+    box(c, x - 22, y + 18, 44, 9, 5, INK.night);
+    box(c, x - pw / 2 + 9, g - 9 - ph * 0.12, pw - 18, ph * 0.12, 0, INK.night);
+  }
+};
