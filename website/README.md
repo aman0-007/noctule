@@ -15,9 +15,11 @@ There is nothing to install or build. The app download works only on the publish
 
 ## Put it online
 
-In the repository settings, set **Pages → Source** to **GitHub Actions**. Then run the **Publish website** workflow.
-It also adds the newest APK from the **Build Noctule APK** workflow. GitHub keeps those for 90 days, so if it finds
-none, run that workflow first.
+In the repository settings, set **Pages → Source** to **GitHub Actions**.
+
+- **New app:** nothing to do. When a new build of the app on `main` succeeds, the site is published again with it.
+- **Change to the site:** run the **Publish website** workflow. It adds the newest APK too. GitHub keeps those for 90
+  days, so if it finds none, run **Build Noctule APK** instead.
 
 ## Files
 

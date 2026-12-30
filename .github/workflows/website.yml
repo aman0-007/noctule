@@ -1,7 +1,12 @@
 name: Publish website
 
-# Runs only when someone starts it, so that nothing goes public by accident.
+# After every new build of the app on main, so that the download is always the newest one. For a change to
+# the site itself, start it by hand.
 on:
+  workflow_run:
+    workflows: [Build Noctule APK]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +21,10 @@ concurrency:
 
 jobs:
   publish:
+    # The branch filter above also matches pull requests from a fork's main branch. Those must never go public.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -34,7 +43,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh run list --workflow build-eeko-apk.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          run=$(gh run list --workflow build-eeko-apk.yml --branch main --status success \
+            --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId')
           gh run download "$run" --name noctule-release-apk --dir app
           mv app/*.apk website/noctule.apk
 
