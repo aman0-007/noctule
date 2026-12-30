@@ -8,6 +8,7 @@ import org.junit.Test
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -94,12 +95,20 @@ class UltrasonicChannelSensorTest {
     }
 
     @Test
-    fun `steady ultrasonic source becomes background and bursts above it are still seen`() {
+    fun `jingling keys leave gaps to send in`() {
+        val pcm = quietRoom(20.0).mix(jingle(20.0, level = 0.05))
+        val states = sense(pcm)
+        for (from in 0 until 20 step 5) {
+            assertTrue(states.longestIdle(from.toDouble(), from + 5.0) >= 0.5, "no gap after $from s")
+        }
+    }
+
+    @Test
+    fun `steady whine never blocks the channel and bursts above it are still seen`() {
         val whine = FloatArray(12 * 48_000) { (0.003 * sin(2 * PI * 17_000 * it / 48_000)).toFloat() }
         val burst = burst(gain = 0.05f)
         val states = sense(quietRoom(12.0).mix(whine).mix(burst, at = 8.0))
-        assertTrue(states[10].busy)
-        assertTrue(states.between(4.2, 7.9).none { it.busy }, "still busy after four seconds")
+        assertTrue(states.between(0.0, 7.9).none { it.busy }, "whine")
         assertBurstVisible(states.drop(250), 3.0, burst, "over whine")
     }
 
@@ -113,6 +122,24 @@ class UltrasonicChannelSensorTest {
         val states = sense(noise.mix(burst, at = 5.0))
         // Near the threshold, the fades between symbols dip below it.
         assertBurstVisible(states, 5.0, burst, "weak treble", coverage = 0.8)
+    }
+
+    /** Twelve strikes a second, each ringing at six random pitches from 4 to 20 kHz. */
+    private fun jingle(seconds: Double, level: Double): FloatArray {
+        val pcm = FloatArray((seconds * 48_000).toInt())
+        repeat((seconds * 12).toInt()) {
+            val start = random.nextInt(pcm.size)
+            repeat(6) {
+                val step = 2 * PI * (4_000 + random.nextDouble() * 16_000) / 48_000
+                val decay = 48_000 * 0.03 * (0.5 + random.nextDouble())
+                val loudness = random.nextDouble()
+                for (i in start until minOf(pcm.size, start + (7 * decay).toInt())) {
+                    pcm[i] += (loudness * exp(-(i - start) / decay) * sin(step * (i - start))).toFloat()
+                }
+            }
+        }
+        val scale = (level / pcm.rms()).toFloat()
+        return FloatArray(pcm.size) { pcm[it] * scale }
     }
 
     // --- buffering and levels

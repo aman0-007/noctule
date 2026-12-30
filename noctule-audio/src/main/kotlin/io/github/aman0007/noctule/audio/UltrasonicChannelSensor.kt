@@ -51,16 +51,22 @@ internal fun binsOf(sampleRateHz: Int, band: IntRange): IntRange {
 /**
  * Detects bursts by comparing energy in the modem's band with a reference band next to it.
  *
- * Broadband noise raises both bands and is ignored. The normal balance between the two differs by
- * microphone, so it is learned: it is a low percentile of the last four seconds, which is longer
- * than any burst. So a steady ultrasonic source, such as a pest repeller, counts as busy for four
- * seconds and is then treated as background. Until then a balance above 1 is never assumed, so a
- * burst already under way when listening starts is still seen.
+ * Broadband noise raises both bands and is ignored. So are sounds without the modem's pattern of one
+ * clean tone in each part of the band, such as keys, coins, brakes or a pest repeller: waiting for
+ * those to stop could keep a sender silent for good.
+ *
+ * The normal balance between the two bands differs by microphone, so it is learned: it is a low
+ * percentile of the last four seconds, which is longer than any burst. Until then a balance above 1 is
+ * never assumed, so a burst already under way when listening starts is still seen.
  */
 public class UltrasonicChannelSensor(private val config: SensorConfig = SensorConfig()) : ChannelSensor {
     private val spectrum = Spectrum()
     private val signalBins = binsOf(config.sampleRateHz, config.signalBandHz)
     private val referenceBins = binsOf(config.sampleRateHz, config.referenceBandHz)
+
+    /** The modem plays one tone in each group of [TONE_BINS] bins. */
+    private val toneGroups = signalBins.step(TONE_BINS).map { it until it + TONE_BINS }
+        .filter { it.last <= signalBins.last }
 
     private val frame = FloatArray(Spectrum.SIZE)
     private var filled = 0
@@ -69,6 +75,8 @@ public class UltrasonicChannelSensor(private val config: SensorConfig = SensorCo
     private val sorted = DoubleArray(ratios.size)
     private var ratioCount = 0
     private var nextRatio = 0
+
+    private var framesSinceTones = TONE_GAP_FRAMES
 
     private var state = ChannelState(busy = false, bandLevelDb = SILENCE_DB, snrDb = 0f)
 
@@ -111,7 +119,21 @@ public class UltrasonicChannelSensor(private val config: SensorConfig = SensorCo
 
         val levelDb = decibels(signal + TINY)
         val threshold = if (state.busy) config.idleBelowDb else config.busyAboveDb
-        return ChannelState(snrDb >= threshold && levelDb >= config.minimumLevelDb, levelDb, snrDb)
+        val loud = snrDb >= threshold && levelDb >= config.minimumLevelDb
+        framesSinceTones = if (loud && looksLikeModem()) 0 else framesSinceTones + 1
+        return ChannelState(loud && framesSinceTones <= TONE_GAP_FRAMES, levelDb, snrDb)
+    }
+
+    /**
+     * True if two thirds of the groups hold one clean tone each, of roughly similar strength. Not all of
+     * them, because fading can hide some, and narrowband plays its two in turns.
+     */
+    private fun looksLikeModem(): Boolean {
+        val strongest = toneGroups.maxOfOrNull { spectrum.power(it) } ?: return true
+        val tones = toneGroups.count {
+            spectrum.power(it) >= strongest * WEAKEST_TONE && spectrum.peakShare(it) >= TONE_SHARE
+        }
+        return tones >= maxOf(1, toneGroups.size * 2 / 3)
     }
 
     private fun remember(ratio: Double) {
@@ -154,6 +176,14 @@ public class UltrasonicChannelSensor(private val config: SensorConfig = SensorCo
         const val HISTORY_SECONDS = 4
         const val MINIMUM_HISTORY = 25 // About half a second.
         const val TINY = 1e-14
+        const val TONE_BINS = 16
+        const val TONE_SHARE = 0.6
+
+        /** 25 dB below the strongest. A loud ring leaks into other groups, but more weakly than that. */
+        const val WEAKEST_TONE = 0.003
+
+        /** Tones blur in a frame where one symbol ends and the next begins. */
+        const val TONE_GAP_FRAMES = 2
         const val SILENCE_DB = -140f
 
         /** Stops loud treble, such as speech sibilants, from teaching an extreme background. */

@@ -16,8 +16,11 @@ import org.junit.Test
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.random.asJavaRandom
@@ -63,6 +66,20 @@ class GgwaveModemTest {
             listen(profile, frameClass, room).any { Frame.decode(it.bytes) == FrameDecodeResult.Valid(frame) }
         }
         assertTrue(decoded >= trials - 1, "$profile $frameClass decoded $decoded/$trials")
+    }
+
+    @Test
+    fun messagesSurviveJinglingKeysThreeDecibelsLouder() {
+        val random = Random(7)
+        val decoded = (1..12).count {
+            val payload = random.nextBytes(24)
+            val burst = modem.encode(payload, ModemProfile.BALANCED)
+            val keys = jingle(random, burst.size + 48_000)
+            val gain = (burst.rms() * 1.41 / keys.rms()).toFloat()
+            val room = FloatArray(keys.size) { keys[it] * gain + (burst.getOrNull(it - 24_000) ?: 0f) }
+            listen(ModemProfile.BALANCED, FrameClass.STANDARD, room).any { it.bytes.contentEquals(payload) }
+        }
+        assertTrue(decoded >= 11, "decoded $decoded of 12")
     }
 
     @Test
@@ -362,6 +379,21 @@ class GgwaveModemTest {
     }
 
     /** Goertzel power over a window in the middle of the burst, tapered to limit leakage. */
+    private fun FloatArray.rms() = sqrt(sumOf { it.toDouble() * it } / size)
+
+    /** Twelve strikes a second, each ringing at six random pitches from 4 to 20 kHz. */
+    private fun jingle(random: Random, size: Int) = FloatArray(size).also { pcm ->
+        val strikes = List(size / 4_000) { random.nextInt(size) }
+        for (start in List(6) { strikes }.flatten()) {
+            val step = 2 * PI * random.nextDouble(4_000.0, 20_000.0) / 48_000
+            val decay = 48_000 * random.nextDouble(0.015, 0.045)
+            val loudness = random.nextDouble()
+            for (i in start until minOf(size, start + (7 * decay).toInt())) {
+                pcm[i] += (loudness * exp(-(i - start) / decay) * sin(step * (i - start))).toFloat()
+            }
+        }
+    }
+
     private fun FloatArray.powerAt(hz: Int): Double {
         val n = 8192
         val start = (size - n) / 2

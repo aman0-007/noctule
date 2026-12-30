@@ -47,6 +47,14 @@ internal class Spectrum {
         return sum * scale
     }
 
+    /** Share of the energy in [bins] that sits in the loudest bin and its two neighbours, from 0 to 1. */
+    fun peakShare(bins: IntRange): Double {
+        val total = power(bins)
+        if (total <= 0.0) return 0.0
+        val peak = bins.maxBy { re[it] * re[it] + im[it] * im[it] }
+        return power(maxOf(bins.first, peak - 1)..minOf(bins.last, peak + 1)) / total
+    }
+
     companion object {
         const val SIZE = 1024
         private const val LOG2_SIZE = 10
