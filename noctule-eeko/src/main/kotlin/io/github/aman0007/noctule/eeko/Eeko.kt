@@ -3,7 +3,8 @@ package io.github.aman0007.noctule.eeko
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.aman0007.noctule.audio.AudioProblem
+import io.github.aman0007.noctule.audio.SensorConfig
+import io.github.aman0007.noctule.audio.UltrasonicChannelSensor
 import io.github.aman0007.noctule.audio.audioProblem
 import io.github.aman0007.noctule.core.audio.PcmPort
 import io.github.aman0007.noctule.core.modem.AcousticModem
@@ -11,6 +12,7 @@ import io.github.aman0007.noctule.core.modem.DecoderConfig
 import io.github.aman0007.noctule.core.modem.ModemProfile
 import io.github.aman0007.noctule.core.wire.FrameClass
 import kotlin.math.log10
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +40,8 @@ data class Talk(
     val packet: Packet? = null,
     val notes: List<FloatArray> = emptyList(),
     val answer: Answer = Answer.WAITING,
+    /** Starts at 1. The message is repeated until someone answers. */
+    val attempt: Int = 1,
     val busy: Boolean = false,
 )
 
@@ -61,7 +65,8 @@ class Eeko(
     private val scope: CoroutineScope,
     private val modem: AcousticModem,
     private val port: PcmPort,
-    private val replyWaitMs: Long = 6_000,
+    private val replyWaitMs: Long = 3_000,
+    private val tryForMs: Long = 20_000,
 ) {
     var talk by mutableStateOf(Talk())
         private set
@@ -109,14 +114,17 @@ class Eeko(
             coroutineScope {
                 val reply = CompletableDeferred<Unit>()
                 val ears = if (canHear) launch { awaitReply(packet, reply) } else null
-                talk = talk.copy(step = TalkStep.SHOUT)
-                play(pcm)
-                talk = talk.copy(step = TalkStep.ANSWER, answer = if (ears == null) Answer.CANNOT_HEAR else Answer.WAITING)
-                if (ears != null) {
+                val startedAt = TimeSource.Monotonic.markNow()
+                do {
+                    talk = talk.copy(step = TalkStep.SHOUT)
+                    play(pcm)
+                    talk = talk.copy(step = TalkStep.ANSWER, answer = if (ears == null) Answer.CANNOT_HEAR else Answer.WAITING)
+                    if (ears == null) break
                     val heard = withTimeoutOrNull(replyWaitMs) { reply.await() } != null
-                    ears.cancelAndJoin()
-                    talk = talk.copy(answer = if (heard) Answer.YES else Answer.NONE)
-                }
+                    val again = !heard && startedAt.elapsedNow().inWholeMilliseconds < tryForMs
+                    talk = if (again) talk.copy(attempt = talk.attempt + 1) else talk.copy(answer = if (heard) Answer.YES else Answer.NONE)
+                } while (again)
+                ears?.cancelAndJoin()
             }
         } catch (e: Throwable) {
             talk = talk.copy(step = TalkStep.WRITE)
@@ -142,20 +150,27 @@ class Eeko(
             coroutineScope {
                 val detector = Detector()
                 var story: Job? = null
+                var last: Packet? = null
+                var lastHeard = TimeSource.Monotonic.markNow()
                 hear(setOf(FrameClass.STANDARD, FrameClass.LONG), measure = true).collect { sound ->
                     bars = FloatArray(Notes.ROWS) { loudness(sound.rows[it]) }
                     if (playing) return@collect
                     val packet = sound.packets.firstOrNull { !it.isReply }
                     if (packet != null) {
                         val notes = detector.takePicture()
+                        val readable = packet.checkOk && packet.sealOk
+                        if (readable) launch { answer(packet) }
+                        // Eep repeats a message until it hears the answer. Answer again, but tell the story once.
+                        val repeated = last?.bytes.contentEquals(packet.bytes) &&
+                            lastHeard.elapsedNow().inWholeMilliseconds < REPEAT_MS
+                        lastHeard = TimeSource.Monotonic.markNow()
+                        if (repeated || !readable && listen.showing) return@collect
+                        last = packet
+                        if (readable) lastMessage = packet.text
                         story?.cancel()
-                        if (packet.checkOk && packet.sealOk) {
-                            lastMessage = packet.text
-                            launch { answer(packet) }
-                        }
                         story = launch { tell(packet, notes) }
                     } else if (!listen.showing) {
-                        follow(detector, detector.process(sound.rows))
+                        follow(detector, detector.process(sound.rows, sound.notes))
                     }
                 }
             }
@@ -220,14 +235,15 @@ class Eeko(
         }
     }
 
-    private class Sound(val rows: FloatArray, val packets: List<Packet>)
+    private class Sound(val rows: FloatArray, val notes: Boolean, val packets: List<Packet>)
 
     private fun hear(sizes: Set<FrameClass>, measure: Boolean): Flow<Sound> = flow {
+        val sensor = UltrasonicChannelSensor(SensorConfig.forProfile(PROFILE))
         modem.openDecoder(DecoderConfig(setOf(PROFILE), sizes)).use { decoder ->
             port.input.collect { chunk ->
                 val packets = decoder.decode(chunk.samples, chunk.length).mapNotNull { Packet.parse(it.bytes) }
                 val rows = if (measure) Notes.glance(chunk.samples, chunk.length) else NO_ROWS
-                emit(Sound(rows, packets))
+                emit(Sound(rows, measure && sensor.process(chunk.samples, chunk.length).busy, packets))
             }
         }
     }.flowOn(Dispatchers.Default)
@@ -252,16 +268,7 @@ class Eeko(
         }
     }
 
-    private fun explain(error: Throwable): String = when (val cause = error.audioProblem) {
-        AudioProblem.MicrophonePermissionMissing -> "Eeko needs the microphone to hear."
-        is AudioProblem.AudioRouteBlocked -> "Unplug or disconnect your headphones. Eeko needs the phone's speaker."
-        AudioProblem.AudioFocusDenied, AudioProblem.AudioFocusLost -> "Another app is using the sound. Close it and try again."
-        AudioProblem.SpeakerMuted -> "Media volume is off. Turn it up and try again."
-        AudioProblem.PlaybackStopped -> "The sound was stopped."
-        is AudioProblem.MicrophoneUnavailable -> "The microphone is busy (${cause.detail})."
-        is AudioProblem.SpeakerUnavailable -> "The speaker didn't start (${cause.detail})."
-        null -> "Something went wrong: ${error.message}"
-    }
+    private fun explain(error: Throwable) = error.audioProblem?.advice ?: "Something went wrong: ${error.message}"
 
     companion object {
         val PROFILE = ModemProfile.BALANCED
@@ -271,12 +278,15 @@ class Eeko(
         private const val LISTEN_STEP_MS = 3_000L
         private const val ENDING_MS = 4_000L
 
+        /** Longer than the gap that one lost repeat leaves. */
+        private const val REPEAT_MS = 12_000L
+
         /** Maps -90..-30 dB to 0..1. */
         private fun loudness(power: Float) = ((10 * log10(power + 1e-12f) + 90) / 60).coerceIn(0f, 1f)
     }
 }
 
-/** Notices when the band gets clearly louder than usual, and draws the notes heard since then. */
+/** Turns "the modem's notes are in the air" into the start and end of a sound, and draws its notes. */
 class Detector {
     enum class Change { STARTED, ENDED }
 
@@ -285,18 +295,15 @@ class Detector {
     val picture: List<FloatArray> get() = columns.map(Notes::scaled)
 
     private val columns = ArrayDeque<FloatArray>()
-    private var floor = -1f
-    private var loudFor = 0
+    private var notesFor = 0
     private var quietFor = 0
     private var heardFor = 0
 
-    fun process(rows: FloatArray): Change? {
-        val total = rows.sum()
-        if (floor < 0) floor = total
+    /** @param notes whether this chunk sounds like the modem. Keys, voices and traffic do not. */
+    fun process(rows: FloatArray, notes: Boolean): Change? {
         if (!hearing) {
-            loudFor = if (total > maxOf(floor * LOUDER, SILENCE)) loudFor + 1 else 0
-            if (loudFor == 0) floor += (total - floor) * 0.05f
-            if (loudFor < START_CHUNKS) return null
+            notesFor = if (notes) notesFor + 1 else 0
+            if (notesFor < START_CHUNKS) return null
             hearing = true
             columns.clear()
             quietFor = 0
@@ -307,29 +314,24 @@ class Detector {
         else columns.last().let { last -> for (i in rows.indices) last[i] = maxOf(last[i], rows[i]) }
         if (columns.size > MAX_COLUMNS) columns.removeFirst()
         heardFor++
-        quietFor = if (total < maxOf(floor * LOUDER, SILENCE)) quietFor + 1 else 0
-        // A sound longer than any parcel is the new background.
-        if (heardFor > MAX_CHUNKS) floor = total
-        if (quietFor < END_CHUNKS && heardFor <= MAX_CHUNKS) return null
+        quietFor = if (notes) 0 else quietFor + 1
+        if (quietFor < END_CHUNKS) return null
         hearing = false
-        loudFor = 0
+        notesFor = 0
         return Change.ENDED
     }
 
     fun takePicture(): List<FloatArray> = picture.also {
         hearing = false
-        loudFor = 0
+        notesFor = 0
         columns.clear()
     }
 
     // Chunks last about 20 ms.
     private companion object {
-        const val LOUDER = 6f
-        const val SILENCE = 1e-8f
         const val START_CHUNKS = 6
         const val END_CHUNKS = 30
         const val CHUNKS_PER_COLUMN = 6
-        const val MAX_CHUNKS = 250
         const val MAX_COLUMNS = 24
     }
 }

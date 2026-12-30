@@ -64,7 +64,7 @@ internal class DemoController(
     val channel: StateFlow<ChannelState?> = noctule.channel
     val headset = noctule.headset
 
-    fun preflight(): String? = noctule.preflight()?.toString()
+    fun preflight(): String? = noctule.preflight()?.advice
 
     fun startValidator(flow: DemoFlow, profile: ModemProfile, policy: RedemptionPolicy) {
         stop()
@@ -87,7 +87,7 @@ internal class DemoController(
                             purpose = purpose,
                             policy = policy,
                             acknowledge = true,
-                            profiles = setOf(profile),
+                            profiles = profile.withSlower,
                             challengeProfile = profile,
                         ).collect(::handleChallengeEvent)
                     }
@@ -98,7 +98,7 @@ internal class DemoController(
                             purpose = purpose,
                             policy = policy,
                             acknowledge = acknowledge,
-                            profiles = setOf(profile),
+                            profiles = profile.withSlower,
                         ).collect(::handleResponderEvent)
                     }
                 }
@@ -106,7 +106,7 @@ internal class DemoController(
                 onLog("Validator stopped")
                 throw e
             } catch (t: Throwable) {
-                val detail = t.audioProblem?.toString() ?: t.message ?: t::class.java.simpleName
+                val detail = t.audioProblem?.advice ?: t.message ?: t::class.java.simpleName
                 onLog("Validator error: $detail")
                 onState("Error: $detail")
             } finally {
@@ -179,7 +179,7 @@ internal class DemoController(
                 onLog("Sender cancelled")
                 throw e
             } catch (t: Throwable) {
-                val detail = t.audioProblem?.toString() ?: t.message ?: t::class.java.simpleName
+                val detail = t.audioProblem?.advice ?: t.message ?: t::class.java.simpleName
                 onLog("Sender error: $detail")
                 onState("Error: $detail")
             } finally {
@@ -224,7 +224,7 @@ internal class DemoController(
             }
             is ResponderEvent.DuplicateSuppressed -> onLog("Duplicate suppressed (cached ACK re-sent)")
             is ResponderEvent.Dropped -> onLog("Dropped: ${event.reason}")
-            is ResponderEvent.AckFailed -> onLog("ACK failed: ${event.cause.audioProblem ?: event.cause.message}")
+            is ResponderEvent.AckFailed -> onLog("ACK failed: ${event.cause.audioProblem?.advice ?: event.cause.message}")
         }
     }
 
@@ -244,8 +244,8 @@ internal class DemoController(
             }
             is ChallengeEvent.DuplicateSuppressed -> onLog("Duplicate suppressed (cached ACK re-sent)")
             is ChallengeEvent.Dropped -> onLog("Dropped: ${event.reason}")
-            is ChallengeEvent.ChallengeFailed -> onLog("Challenge failed: ${event.cause.audioProblem ?: event.cause.message}")
-            is ChallengeEvent.AckFailed -> onLog("ACK failed: ${event.cause.audioProblem ?: event.cause.message}")
+            is ChallengeEvent.ChallengeFailed -> onLog("Challenge failed: ${event.cause.audioProblem?.advice ?: event.cause.message}")
+            is ChallengeEvent.AckFailed -> onLog("ACK failed: ${event.cause.audioProblem?.advice ?: event.cause.message}")
         }
     }
 
@@ -253,7 +253,7 @@ internal class DemoController(
         FailureReason.ChannelBusy -> "Channel busy"
         is FailureReason.AckTimeout -> "ACK timeout after ${reason.attempts} attempt(s)"
         is FailureReason.Rejected -> "Rejected (${reason.status})"
-        is FailureReason.AudioUnavailable -> reason.audioProblem?.toString() ?: reason.cause.message ?: "Audio unavailable"
+        is FailureReason.AudioUnavailable -> reason.audioProblem?.advice ?: reason.cause.message ?: "Audio unavailable"
         is FailureReason.ModemError -> reason.cause.message ?: "Modem error"
     }
 
@@ -262,7 +262,7 @@ internal class DemoController(
         ChallengeFailureReason.ChannelBusy -> "Channel busy"
         is ChallengeFailureReason.AckTimeout -> "ACK timeout after ${reason.attempts} attempt(s)"
         is ChallengeFailureReason.Rejected -> "Rejected (${reason.status})"
-        is ChallengeFailureReason.AudioUnavailable -> reason.cause.audioProblem?.toString() ?: reason.cause.message ?: "Audio unavailable"
+        is ChallengeFailureReason.AudioUnavailable -> reason.cause.audioProblem?.advice ?: reason.cause.message ?: "Audio unavailable"
         is ChallengeFailureReason.ModemError -> reason.cause.message ?: "Modem error"
     }
 

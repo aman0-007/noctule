@@ -18,6 +18,8 @@ bats show what happens to your words on the way. Every number, seal and note on 
 | 6. Eeeep! The sound plays | 6. Message for you |
 | 7. It got there: Eeko answered by sound | |
 
+If Eeko does not answer, Eep shouts again for about 20 seconds. Noise such as voices or keys does not wake Eeko up.
+
 ## Try it
 
 1. Install Eeko on two phones. Turn off headphones on both.

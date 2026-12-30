@@ -127,7 +127,7 @@ private fun talkScene(talk: Talk): Scene = when (talk.step) {
         Ink.sky, Mood.BUSY,
     )
     TalkStep.NOTES -> Scene(talk.step, "Numbers to notes", "Each column is a chord. All of them are too high for most people to hear.", Ink.lilac, Mood.BUSY)
-    TalkStep.SHOUT -> Scene(talk.step, "Eeeep!", if (talk.busy) "The sound is in the air right now." else "This is the sound that Eep made.", Ink.apricot, Mood.SHOUT)
+    TalkStep.SHOUT -> Scene(talk.step, "Eeeep!", if (talk.busy && talk.attempt > 1) "No answer yet. Trying again (${talk.attempt})." else if (talk.busy) "The sound is in the air right now." else "This is the sound that Eep made.", Ink.apricot, Mood.SHOUT)
     TalkStep.ANSWER -> when (talk.answer) {
         Answer.WAITING -> Scene(talk.step, "Any answer?", "Eep is listening for Eeko's reply.", Ink.sky, Mood.LISTEN)
         Answer.YES -> Scene(talk.step, "It got there!", "Eeko checked the message and answered, also by sound.", Ink.mint, Mood.HAPPY)

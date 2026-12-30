@@ -76,18 +76,16 @@ class PacketTest {
     }
 
     @Test
-    fun detectorIgnoresClicksAndSteadyNoise() {
+    fun detectorIgnoresLoudNoiseAndClicks() {
         val quiet = FloatArray(Notes.ROWS) { 1e-9f }
         val loud = FloatArray(Notes.ROWS) { 1e-5f }
         val ears = Detector()
-        repeat(50) { assertNull(ears.process(quiet)) }
-        repeat(3) { assertNull(ears.process(loud)) }
-        assertNull(ears.process(quiet))
-        assertEquals(1, (1..50).count { ears.process(loud) == Detector.Change.STARTED })
+        repeat(500) { assertNull(ears.process(loud, notes = false)) }
+        repeat(3) { assertNull(ears.process(loud, notes = true)) }
+        assertNull(ears.process(quiet, notes = false))
+        assertEquals(1, (1..50).count { ears.process(loud, notes = true) == Detector.Change.STARTED })
         assertTrue(ears.hearing && ears.picture.isNotEmpty())
-        assertEquals(1, (1..60).count { ears.process(quiet) == Detector.Change.ENDED })
-        // Noise that never stops becomes the new background instead of being heard forever.
-        val changes = (1..1_000).mapNotNull { ears.process(loud) }
-        assertEquals(listOf(Detector.Change.STARTED, Detector.Change.ENDED), changes)
+        // Ends although the noise goes on.
+        assertEquals(1, (1..60).count { ears.process(loud, notes = false) == Detector.Change.ENDED })
     }
 }

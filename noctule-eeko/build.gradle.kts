@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.aman0007.noctule.eeko"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -46,7 +46,7 @@ kotlin {
 }
 
 dependencies {
-    // The published SDK, as any other app would use it. This commit has the playback fix that v0.1.0 lacks.
+    // The published SDK, as any other app would use it.
     // -PlocalSdk builds against this checkout instead.
     if (providers.gradleProperty("localSdk").isPresent) {
         implementation(project(":noctule-android"))
