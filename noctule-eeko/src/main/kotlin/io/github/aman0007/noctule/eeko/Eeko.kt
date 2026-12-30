@@ -3,89 +3,91 @@ package io.github.aman0007.noctule.eeko
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.aman0007.noctule.audio.SensorConfig
-import io.github.aman0007.noctule.audio.UltrasonicChannelSensor
-import io.github.aman0007.noctule.audio.audioProblem
-import io.github.aman0007.noctule.core.audio.PcmPort
-import io.github.aman0007.noctule.core.modem.AcousticModem
-import io.github.aman0007.noctule.core.modem.DecoderConfig
 import io.github.aman0007.noctule.core.modem.ModemProfile
-import io.github.aman0007.noctule.core.wire.FrameClass
+import io.github.aman0007.noctule.core.session.MessageSession
+import io.github.aman0007.noctule.core.session.SendProgress
+import io.github.aman0007.noctule.core.session.SendResult
+import io.github.aman0007.noctule.core.session.SendStep
+import io.github.aman0007.noctule.core.session.TextEvent
 import kotlin.math.log10
-import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class TalkStep { WRITE, NUMBERS, SEAL, PACK, NOTES, SHOUT, ANSWER }
+enum class TalkStep { WRITE, NUMBERS, STAMP, PACK, NOTES, SHOUT, ANSWER }
 
-enum class ListenStep { WAIT, HEAR, NUMBERS, CHECK, SEAL, MESSAGE }
+enum class ListenStep { WAIT, HEAR, NUMBERS, CHECK, STAMP, MESSAGE }
 
-enum class Answer { WAITING, YES, NONE, CANNOT_HEAR }
+enum class Answer { WAITING, YES, NONE, TOO_LOUD }
 
 data class Talk(
     val step: TalkStep = TalkStep.WRITE,
-    val packet: Packet? = null,
-    val notes: List<FloatArray> = emptyList(),
-    val answer: Answer = Answer.WAITING,
-    /** Starts at 1. The message is repeated until someone answers. */
+    val text: String = "",
+    /** One, or several for a long text. */
+    val parcels: List<Parcel> = emptyList(),
+    /** The notes of each parcel. */
+    val notes: List<List<FloatArray>> = emptyList(),
+    /** Which parcel is on its way, from 0. */
+    val part: Int = 0,
+    /** Starts at 1 for each parcel. */
     val attempt: Int = 1,
+    /** Eep waits for other sounds to stop. */
+    val waiting: Boolean = false,
+    val answer: Answer = Answer.WAITING,
     val busy: Boolean = false,
-)
+) {
+    val told get() = parcels.isNotEmpty() && !busy
+}
 
 data class Listen(
     val on: Boolean = false,
     val step: ListenStep = ListenStep.WAIT,
-    val packet: Packet? = null,
+    val text: String = "",
+    val parcels: List<Parcel> = emptyList(),
     val notes: List<FloatArray> = emptyList(),
-    /** Something arrived, but no parcel could be read from it. */
+    /** Something arrived, but nothing could be read from it. */
     val missed: Boolean = false,
-    /** A parcel was read and its story is being shown. */
+    /** "2 of 4" while a long text is arriving. */
+    val progress: String? = null,
+    /** Why the microphone is away, for example during a phone call. */
+    val paused: String? = null,
+    /** A text was read and its story is being shown. */
     val showing: Boolean = false,
-)
+) {
+    val told get() = parcels.isNotEmpty() && !showing
+}
 
 /**
- * Runs both sides of the demo on the SDK's modem and audio port. The story on screen is slowed down
- * so that people can follow it, but every value in it comes from the real transmission.
- * Use from the main thread.
+ * Tells the story of a text on its way from phone to phone. The SDK's [MessageSession] does the
+ * talking and listening. The story is slowed down so that people can follow it, but every value in it
+ * comes from the real transmission. Use from the main thread.
  */
-class Eeko(
-    private val scope: CoroutineScope,
-    private val modem: AcousticModem,
-    private val port: PcmPort,
-    private val replyWaitMs: Long = 3_000,
-    private val tryForMs: Long = 20_000,
-) {
+class Eeko(private val scope: CoroutineScope, private val radio: Radio, private val stage: Stage) {
     var talk by mutableStateOf(Talk())
         private set
     var listen by mutableStateOf(Listen())
-        private set
-    var problem by mutableStateOf<String?>(null)
         private set
 
     /** Loudness per row from 0 to 1, live from the microphone. */
     var bars by mutableStateOf(FloatArray(Notes.ROWS))
         private set
 
-    /** The latest message received, kept while Eeko goes on listening. */
+    /** The latest text received, kept while Eeko goes on listening. */
     var lastMessage by mutableStateOf<String?>(null)
         private set
 
-    private var job: Job? = null
+    private val texts = MessageSession(
+        radio.modem, radio.port, radio.newSensor(), clock = radio.clock, dispatcher = radio.dispatcher,
+    )
     private val skips = Channel<Unit>(Channel.CONFLATED)
-    private var playing = false
 
     /** Moves the story to its next step without waiting. */
     fun skip() {
@@ -93,39 +95,34 @@ class Eeko(
     }
 
     fun showTalk(step: TalkStep) {
-        if (!talk.busy && (talk.packet != null || step == TalkStep.WRITE)) talk = talk.copy(step = step)
+        if (talk.told || step == TalkStep.WRITE && !talk.busy) talk = talk.copy(step = step)
     }
 
     fun showListen(step: ListenStep) {
-        if (!listen.showing && listen.packet != null) listen = listen.copy(step = step)
+        if (listen.told) listen = listen.copy(step = step)
     }
 
-    fun reset() = start { talk = Talk() }
+    fun reset() = stage.start(needsSound = false) { talk = Talk() }
 
-    fun send(text: String, canHear: Boolean) = start {
-        val packet = Packet.message(text)
-        val pcm = withContext(Dispatchers.Default) { modem.encode(packet.bytes, PROFILE) }
-        talk = Talk(packet = packet, notes = withContext(Dispatchers.Default) { Notes.picture(pcm) }, busy = true)
+    fun send(text: String) = stage.start {
+        val message = texts.prepare(text)
+        val notes = withContext(radio.dispatcher) {
+            message.frames.map { Notes.picture(radio.modem.encode(it.encode(), ModemProfile.DEFAULT)) }
+        }
+        talk = Talk(text = text, parcels = message.frames.map(::Parcel), notes = notes, busy = true)
         try {
-            for (step in listOf(TalkStep.NUMBERS, TalkStep.SEAL, TalkStep.PACK, TalkStep.NOTES)) {
+            for (step in listOf(TalkStep.NUMBERS, TalkStep.STAMP, TalkStep.PACK, TalkStep.NOTES)) {
                 talk = talk.copy(step = step)
                 pause(TALK_STEP_MS)
             }
-            coroutineScope {
-                val reply = CompletableDeferred<Unit>()
-                val ears = if (canHear) launch { awaitReply(packet, reply) } else null
-                val startedAt = TimeSource.Monotonic.markNow()
-                do {
-                    talk = talk.copy(step = TalkStep.SHOUT)
-                    play(pcm)
-                    talk = talk.copy(step = TalkStep.ANSWER, answer = if (ears == null) Answer.CANNOT_HEAR else Answer.WAITING)
-                    if (ears == null) break
-                    val heard = withTimeoutOrNull(replyWaitMs) { reply.await() } != null
-                    val again = !heard && startedAt.elapsedNow().inWholeMilliseconds < tryForMs
-                    talk = if (again) talk.copy(attempt = talk.attempt + 1) else talk.copy(answer = if (heard) Answer.YES else Answer.NONE)
-                } while (again)
-                ears?.cancelAndJoin()
+            talk = talk.copy(step = TalkStep.SHOUT, waiting = true)
+            val answer = when (val result = texts.send(message) { scope.launch { show(it) } }) {
+                SendResult.Delivered, SendResult.Sent -> Answer.YES
+                SendResult.NoReply -> Answer.NONE
+                SendResult.ChannelBusy -> Answer.TOO_LOUD
+                is SendResult.Failed -> throw result.cause
             }
+            talk = talk.copy(step = TalkStep.ANSWER, answer = answer)
         } catch (e: Throwable) {
             talk = talk.copy(step = TalkStep.WRITE)
             throw e
@@ -134,204 +131,101 @@ class Eeko(
         }
     }
 
-    private suspend fun awaitReply(packet: Packet, reply: CompletableDeferred<Unit>) = try {
-        hear(setOf(FrameClass.SHORT), measure = false).collect { sound ->
-            if (sound.packets.any { it.isReply && it.checkOk && it.seal.contentEquals(packet.seal) }) reply.complete(Unit)
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        // The message still goes out. Only the answer cannot be heard.
+    private fun show(progress: SendProgress) {
+        if (!talk.busy) return
+        talk = talk.copy(
+            step = if (progress.step == SendStep.LISTENING) TalkStep.ANSWER else TalkStep.SHOUT,
+            waiting = progress.step == SendStep.WAITING,
+            part = progress.part - 1,
+            attempt = progress.attempt,
+        )
     }
 
-    fun startListening() = start {
+    fun startListening() = stage.start {
         listen = Listen(on = true)
         try {
             coroutineScope {
                 val detector = Detector()
+                launch { radio.interruption.collect { listen = listen.copy(paused = it?.advice) } }
+                launch {
+                    sounds().collect { sound ->
+                        bars = FloatArray(Notes.ROWS) { loudness(sound.rows[it]) }
+                        if (!listen.showing) follow(detector, detector.process(sound.rows, sound.notes))
+                    }
+                }
                 var story: Job? = null
-                var last: Packet? = null
-                var lastHeard = TimeSource.Monotonic.markNow()
-                hear(setOf(FrameClass.STANDARD, FrameClass.LONG), measure = true).collect { sound ->
-                    bars = FloatArray(Notes.ROWS) { loudness(sound.rows[it]) }
-                    if (playing) return@collect
-                    val packet = sound.packets.firstOrNull { !it.isReply }
-                    if (packet != null) {
-                        val notes = detector.takePicture()
-                        val readable = packet.checkOk && packet.sealOk
-                        if (readable) launch { answer(packet) }
-                        // Eep repeats a message until it hears the answer. Answer again, but tell the story once.
-                        val repeated = last?.bytes.contentEquals(packet.bytes) &&
-                            lastHeard.elapsedNow().inWholeMilliseconds < REPEAT_MS
-                        lastHeard = TimeSource.Monotonic.markNow()
-                        if (repeated || !readable && listen.showing) return@collect
-                        last = packet
-                        if (readable) lastMessage = packet.text
-                        story?.cancel()
-                        story = launch { tell(packet, notes) }
-                    } else if (!listen.showing) {
-                        follow(detector, detector.process(sound.rows, sound.notes))
+                radio.resuming(texts.events()).collect { event ->
+                    val notes = detector.takePicture()
+                    when (event) {
+                        is TextEvent.TextHeard -> {
+                            lastMessage = event.text
+                            story?.cancel()
+                            story = launch { tell(event, notes) }
+                        }
+                        is TextEvent.PartHeard -> if (!listen.showing) await("${event.part} of ${event.parts}")
+                        // Eep missed the answer. The SDK has answered again, and the story was already told.
+                        is TextEvent.Repeated -> if (!listen.showing) await(listen.progress)
                     }
                 }
             }
         } finally {
-            listen = listen.copy(on = false, showing = false)
+            listen = listen.copy(on = false, showing = false, paused = null)
             bars = FloatArray(Notes.ROWS)
         }
     }
 
     private fun follow(detector: Detector, change: Detector.Change?) {
         when (change) {
-            Detector.Change.STARTED -> listen = Listen(on = true, step = ListenStep.HEAR)
-            Detector.Change.ENDED -> listen = Listen(on = true, missed = true)
+            Detector.Change.STARTED -> listen = listen.copy(step = ListenStep.HEAR, notes = emptyList(), parcels = emptyList())
+            Detector.Change.ENDED -> await(listen.progress, missed = true)
             null -> if (detector.hearing) listen = listen.copy(notes = detector.picture)
         }
     }
 
-    private suspend fun tell(packet: Packet, notes: List<FloatArray>) {
-        listen = Listen(on = true, step = ListenStep.HEAR, packet = packet, notes = notes, showing = true)
+    private fun await(progress: String?, missed: Boolean = false) {
+        listen = Listen(on = true, progress = progress, missed = missed, paused = listen.paused)
+    }
+
+    private suspend fun tell(message: TextEvent.TextHeard, notes: List<FloatArray>) {
+        listen = Listen(
+            on = true, step = ListenStep.HEAR, text = message.text, parcels = message.frames.map(::Parcel),
+            notes = notes, showing = true, paused = listen.paused,
+        )
         pause(HEARD_MS)
-        listen = listen.copy(step = ListenStep.NUMBERS)
-        pause(LISTEN_STEP_MS)
-        listen = listen.copy(step = ListenStep.CHECK)
-        if (packet.checkOk) {
+        for (step in listOf(ListenStep.NUMBERS, ListenStep.CHECK, ListenStep.STAMP)) {
+            listen = listen.copy(step = step)
             pause(LISTEN_STEP_MS)
-            listen = listen.copy(step = ListenStep.SEAL)
-            if (packet.sealOk) {
-                pause(LISTEN_STEP_MS)
-                listen = listen.copy(step = ListenStep.MESSAGE)
-            }
         }
+        listen = listen.copy(step = ListenStep.MESSAGE)
         // Stay on the ending for a while before a new sound may replace it.
         pause(ENDING_MS)
         listen = listen.copy(showing = false)
     }
 
-    /** Sent straight away, not at the end of the story, because the other phone waits only a few seconds. */
-    private suspend fun answer(packet: Packet) {
-        val pcm = withContext(Dispatchers.Default) { modem.encode(Packet.replyTo(packet).bytes, PROFILE) }
-        try {
-            play(pcm)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            problem = explain(e)
-        }
+    fun stop() = stage.start(needsSound = false) { listen = Listen() }
+
+    private class Sound(val rows: FloatArray, val notes: Boolean)
+
+    private fun sounds(): Flow<Sound> {
+        val sensor = radio.newSensor()
+        return radio.sound.map { chunk ->
+            Sound(Notes.glance(chunk.samples, chunk.length), sensor.process(chunk.samples, chunk.length).busy)
+        }.flowOn(radio.dispatcher)
     }
-
-    fun stop() = start { listen = Listen() }
-
-    fun clearProblem() {
-        problem = null
-    }
-
-    private suspend fun play(pcm: FloatArray) {
-        playing = true
-        try {
-            port.play(pcm)
-        } finally {
-            withContext(NonCancellable) { port.stop() }
-            playing = false
-        }
-    }
-
-    private class Sound(val rows: FloatArray, val notes: Boolean, val packets: List<Packet>)
-
-    private fun hear(sizes: Set<FrameClass>, measure: Boolean): Flow<Sound> = flow {
-        val sensor = UltrasonicChannelSensor(SensorConfig.forProfile(PROFILE))
-        modem.openDecoder(DecoderConfig(setOf(PROFILE), sizes)).use { decoder ->
-            port.input.collect { chunk ->
-                val packets = decoder.decode(chunk.samples, chunk.length).mapNotNull { Packet.parse(it.bytes) }
-                val rows = if (measure) Notes.glance(chunk.samples, chunk.length) else NO_ROWS
-                emit(Sound(rows, measure && sensor.process(chunk.samples, chunk.length).busy, packets))
-            }
-        }
-    }.flowOn(Dispatchers.Default)
 
     private suspend fun pause(ms: Long) {
         skips.tryReceive()
-        withTimeoutOrNull(ms) { skips.receive() }
+        withTimeoutOrNull(ms.milliseconds) { skips.receive() }
     }
-
-    private fun start(block: suspend () -> Unit) {
-        val previous = job
-        job = scope.launch {
-            previous?.cancelAndJoin()
-            problem = null
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                problem = explain(e)
-            }
-        }
-    }
-
-    private fun explain(error: Throwable) = error.audioProblem?.advice ?: "Something went wrong: ${error.message}"
 
     companion object {
-        val PROFILE = ModemProfile.BALANCED
-        private val NO_ROWS = FloatArray(0)
+        const val MAX_TEXT_BYTES = MessageSession.MAX_TEXT_BYTES
         private const val TALK_STEP_MS = 3_000L
         private const val HEARD_MS = 1_200L
         private const val LISTEN_STEP_MS = 3_000L
         private const val ENDING_MS = 4_000L
 
-        /** Longer than the gap that one lost repeat leaves. */
-        private const val REPEAT_MS = 12_000L
-
         /** Maps -90..-30 dB to 0..1. */
         private fun loudness(power: Float) = ((10 * log10(power + 1e-12f) + 90) / 60).coerceIn(0f, 1f)
-    }
-}
-
-/** Turns "the modem's notes are in the air" into the start and end of a sound, and draws its notes. */
-class Detector {
-    enum class Change { STARTED, ENDED }
-
-    var hearing = false
-        private set
-    val picture: List<FloatArray> get() = columns.map(Notes::scaled)
-
-    private val columns = ArrayDeque<FloatArray>()
-    private var notesFor = 0
-    private var quietFor = 0
-    private var heardFor = 0
-
-    /** @param notes whether this chunk sounds like the modem. Keys, voices and traffic do not. */
-    fun process(rows: FloatArray, notes: Boolean): Change? {
-        if (!hearing) {
-            notesFor = if (notes) notesFor + 1 else 0
-            if (notesFor < START_CHUNKS) return null
-            hearing = true
-            columns.clear()
-            quietFor = 0
-            heardFor = 0
-            return Change.STARTED
-        }
-        if (heardFor % CHUNKS_PER_COLUMN == 0) columns.addLast(rows.copyOf())
-        else columns.last().let { last -> for (i in rows.indices) last[i] = maxOf(last[i], rows[i]) }
-        if (columns.size > MAX_COLUMNS) columns.removeFirst()
-        heardFor++
-        quietFor = if (notes) 0 else quietFor + 1
-        if (quietFor < END_CHUNKS) return null
-        hearing = false
-        notesFor = 0
-        return Change.ENDED
-    }
-
-    fun takePicture(): List<FloatArray> = picture.also {
-        hearing = false
-        notesFor = 0
-        columns.clear()
-    }
-
-    // Chunks last about 20 ms.
-    private companion object {
-        const val START_CHUNKS = 6
-        const val END_CHUNKS = 30
-        const val CHUNKS_PER_COLUMN = 6
-        const val MAX_COLUMNS = 24
     }
 }

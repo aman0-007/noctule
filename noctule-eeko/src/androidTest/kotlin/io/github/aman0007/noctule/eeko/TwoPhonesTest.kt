@@ -6,11 +6,12 @@ import android.graphics.Canvas
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.key
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.aman0007.noctule.audio.MicrophoneGuard
 import io.github.aman0007.noctule.core.audio.PcmChunk
 import io.github.aman0007.noctule.core.audio.PcmPort
 import io.github.aman0007.noctule.modem.ggwave.GgwaveModem
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
+import androidx.test.runner.lifecycle.Stage as LifecycleStage
 import java.io.File
 import java.util.Random
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -25,6 +26,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -77,7 +79,7 @@ class TwoPhonesTest {
         var found: MainActivity? = null
         until {
             instrumentation.runOnMainSync {
-                found = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                found = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(LifecycleStage.RESUMED)
                     .filterIsInstance<MainActivity>().firstOrNull()
             }
             found != null
@@ -85,16 +87,22 @@ class TwoPhonesTest {
         found!!
     }
 
-    private fun onTwoPhones(replyWaitMs: Long, block: suspend (Eeko, Eeko, End, (Eeko) -> Unit) -> Unit) {
+    private class Phone(scope: CoroutineScope, modem: GgwaveModem, end: End) {
+        private val radio = Radio(modem, MicrophoneGuard(end, flowOf(false)) { null }, { null })
+        val stage = Stage(scope, radio)
+        val eeko = Eeko(scope, radio, stage)
+        val booth = Booth(radio, stage)
+    }
+
+    private fun onTwoPhones(block: suspend (Phone, Phone, End, (Phone, Tab) -> Unit) -> Unit) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val a = End()
         val b = End()
         a.other = b
         b.other = a
         val modem = GgwaveModem()
-        // Emulators may decode slower than sound arrives, so allow the reply more time than the app does.
-        val eep = Eeko(scope, modem, a, replyWaitMs)
-        val eeko = Eeko(scope, modem, b)
+        val eep = Phone(scope, modem, a)
+        val eeko = Phone(scope, modem, b)
         val intent = Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // startActivitySync waits for the screen to be still, and Eeko's never is.
         instrumentation.targetContext.startActivity(intent)
@@ -102,10 +110,10 @@ class TwoPhonesTest {
         shownActivity = activity
         try {
             runBlocking(Dispatchers.Default) {
-                block(eep, eeko, a) { shown ->
+                block(eep, eeko, a) { shown, tab ->
                     instrumentation.runOnMainSync {
                         activity.setContent {
-                            key(shown) { EekoScreen(shown, { shown.send(it, true) }, shown::startListening, startTalking = shown === eep) }
+                            key(shown) { EekoScreen(shown.eeko, shown.booth, shown.stage, { it() }, tab) }
                         }
                     }
                 }
@@ -118,18 +126,19 @@ class TwoPhonesTest {
     }
 
     @Test
-    fun messageArrivesAndIsAnswered() = onTwoPhones(60_000) { eep, eeko, _, show ->
-        show(eep)
+    fun messageArrivesAndIsAnswered() = onTwoPhones { eepPhone, eekoPhone, _, show ->
+        val eep = eepPhone.eeko
+        val eeko = eekoPhone.eeko
+        show(eepPhone, Tab.TALK)
         delay(SETTLE_MS)
         shoot("talk-0")
         eeko.startListening()
         until { eeko.listen.on }
-        eep.send(TEXT, canHear = true)
+        eep.send(TEXT)
         until {
             eep.skip()
-            eep.talk.step == TalkStep.ANSWER
+            eep.talk.told
         }
-        until { !eep.talk.busy }
         assertEquals(Answer.YES, eep.talk.answer)
         assertEquals(TEXT, eeko.lastMessage)
         assertTrue(eeko.listen.notes.isNotEmpty())
@@ -139,27 +148,28 @@ class TwoPhonesTest {
             shoot("talk-${step.ordinal}")
         }
         until { !eeko.listen.showing }
-        show(eeko)
+        show(eekoPhone, Tab.LISTEN)
         for (step in ListenStep.entries.drop(1)) {
             instrumentation.runOnMainSync { eeko.showListen(step) }
             delay(SETTLE_MS)
             shoot("listen-${step.ordinal}")
         }
         assertEquals(ListenStep.MESSAGE, eeko.listen.step)
-        assertNull(eep.problem ?: eeko.problem)
+        assertNull(eepPhone.stage.problem ?: eekoPhone.stage.problem)
     }
 
     @Test
-    fun unreadableSoundGetsNoAnswer() = onTwoPhones(6_000) { eep, eeko, air, _ ->
+    fun unreadableSoundGetsNoAnswer() = onTwoPhones { eepPhone, eekoPhone, air, _ ->
+        val eep = eepPhone.eeko
+        val eeko = eekoPhone.eeko
         air.damage = true
         eeko.startListening()
         until { eeko.listen.on }
-        eep.send("Hi", canHear = true)
+        eep.send("Hi")
         until {
             eep.skip()
-            eep.talk.step == TalkStep.ANSWER
+            eep.talk.told
         }
-        until { !eep.talk.busy }
         assertEquals(Answer.NONE, eep.talk.answer)
         assertNull(eeko.lastMessage)
     }

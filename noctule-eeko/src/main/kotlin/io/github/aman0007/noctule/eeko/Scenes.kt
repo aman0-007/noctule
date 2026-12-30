@@ -59,8 +59,6 @@ fun letters(text: String): List<String> {
     return out
 }
 
-fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02X".format(it) }
-
 @Composable
 private fun Modifier.pop(index: Int, gapMs: Long = 55): Modifier {
     val grow = remember { Animatable(0f) }
@@ -78,6 +76,7 @@ private fun Modifier.pop(index: Int, gapMs: Long = 55): Modifier {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Bubble(text: String, modifier: Modifier = Modifier, popping: Boolean = false) {
+    val long = text.length > 60
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.weight(1f, fill = false).widthIn(min = 90.dp, max = 320.dp)
@@ -85,8 +84,8 @@ fun Bubble(text: String, modifier: Modifier = Modifier, popping: Boolean = false
                 .padding(horizontal = 22.dp, vertical = 12.dp),
             Alignment.Center,
         ) {
-            if (!popping) {
-                Words(text, size = 26.sp, weight = 700)
+            if (long || !popping) {
+                Words(text, size = if (long) 18.sp else 26.sp, weight = 700)
             } else {
                 // Words wrap as wholes; the letters inside them pop in one by one.
                 var index = 0
@@ -109,11 +108,14 @@ fun Bubble(text: String, modifier: Modifier = Modifier, popping: Boolean = false
     }
 }
 
+/** In a long text, the tiles after these all appear together. */
+private const val MAX_POPS = 40
+
 /** Every letter with the byte values that stand for it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NumberTiles(text: String, numbersFirst: Boolean, modifier: Modifier = Modifier) {
-    val all = letters(text)
+    val all = remember(text) { letters(text) }
     // Long messages get smaller tiles, so that they fit without scrolling on most phones.
     val small = all.size > 14
     val gap = if (small) 4.dp else 6.dp
@@ -125,7 +127,7 @@ fun NumberTiles(text: String, numbersFirst: Boolean, modifier: Modifier = Modifi
         all.forEachIndexed { i, letter ->
             val numbers = letter.encodeToByteArray().joinToString(" ") { (it.toInt() and 0xFF).toString() }
             Column(
-                Modifier.pop(i).background(Ink.moon, RoundedCornerShape(12.dp, 12.dp, 18.dp, 18.dp))
+                Modifier.pop(minOf(i, MAX_POPS)).background(Ink.moon, RoundedCornerShape(12.dp, 12.dp, 18.dp, 18.dp))
                     .widthIn(min = if (small) 36.dp else 46.dp, max = 150.dp)
                     .padding(horizontal = 5.dp, vertical = if (small) 1.dp else 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -142,16 +144,15 @@ fun NumberTiles(text: String, numbersFirst: Boolean, modifier: Modifier = Modifi
 }
 
 @Composable
-fun SealScene(packet: Packet, checking: Boolean, modifier: Modifier = Modifier) {
+fun StampScene(number: Int, checking: Boolean, modifier: Modifier = Modifier) {
     val drop = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(350)
         drop.animateTo(1f, spring(0.5f, 260f))
     }
-    val good = packet.sealOk
     Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
         Canvas(Modifier.weight(1f, fill = false).size(170.dp)) {
-            val wax = if (!checking) Ink.ember else if (good) Ink.teal else Ink.night
+            val wax = if (checking) Ink.teal else Ink.ember
             val size1 = size.minDimension
             val grow = 2.2f - 1.2f * drop.value
             val c = center
@@ -169,9 +170,9 @@ fun SealScene(packet: Packet, checking: Boolean, modifier: Modifier = Modifier) 
             sealBat(c, r * 0.6f, alpha)
         }
         Words(
-            hex(packet.seal).chunked(4).joinToString(" "),
+            "No. $number",
             Modifier.padding(top = 6.dp).background(Ink.moon, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
-            size = 18.sp, weight = 700,
+            size = 26.sp, weight = 800,
         )
     }
 }
@@ -190,23 +191,23 @@ private fun DrawScope.sealBat(c: Offset, r: Float, alpha: Float) {
 }
 
 private val partColors = mapOf(
-    Packet.Part.LABEL to Ink.night,
-    Packet.Part.SEAL to Ink.ember,
-    Packet.Part.TEXT to Ink.moon,
-    Packet.Part.EMPTY to Color(0x55FFF6E3),
-    Packet.Part.CHECK to Ink.teal,
+    Parcel.Part.LABEL to Ink.night,
+    Parcel.Part.NUMBER to Ink.ember,
+    Parcel.Part.TEXT to Ink.moon,
+    Parcel.Part.EMPTY to Color(0x55FFF6E3),
+    Parcel.Part.CHECK to Ink.teal,
 )
 
 /** The real parcel, one square per byte, then the spare bytes that ggwave adds. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ParcelScene(packet: Packet, modifier: Modifier = Modifier) {
+fun ParcelScene(parcel: Parcel, modifier: Modifier = Modifier) {
     val clock = seconds()
-    val total = packet.bytes.size + packet.spareBytes
+    val total = parcel.bytes.size + parcel.spareBytes
     Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
         Canvas(
             Modifier.weight(1f, fill = false).widthIn(max = 320.dp).fillMaxWidth().fillMaxSize()
-                .semantics { contentDescription = "A parcel of ${packet.bytes.size} bytes and ${packet.spareBytes} spare bytes" },
+                .semantics { contentDescription = "A parcel of ${parcel.bytes.size} bytes and ${parcel.spareBytes} spare bytes" },
         ) {
             val time = clock.value
             val perRow = 10
@@ -219,8 +220,8 @@ fun ParcelScene(packet: Packet, modifier: Modifier = Modifier) {
                 if (age == 0f) continue
                 val at = Offset(left + i % perRow * cell, top + i / perRow * cell - (1 - age) * cell * 3)
                 val box = Rect(at + Offset(cell * 0.07f, cell * 0.07f), Size(cell * 0.86f, cell * 0.82f))
-                if (i < packet.bytes.size) {
-                    sticker(box, partColors.getValue(packet.partOf(i)), cell * 0.24f)
+                if (i < parcel.bytes.size) {
+                    sticker(box, partColors.getValue(parcel.partOf(i)), cell * 0.24f)
                 } else {
                     drawRoundRect(Ink.night, box.topLeft, box.size, CornerRadius(cell * 0.24f), Stroke(cell * 0.07f))
                 }
@@ -231,7 +232,7 @@ fun ParcelScene(packet: Packet, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
             Key("label", Ink.night)
-            Key("seal", Ink.ember)
+            Key("number", Ink.ember)
             Key("your words", Ink.moon)
             Key("damage check", Ink.teal)
             Key("spare", null)
@@ -321,13 +322,13 @@ fun Rings(inward: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun CheckScene(packet: Packet, modifier: Modifier = Modifier) {
-    val worked = "%04X".format(Packet.crc16(packet.bytes, packet.bytes.size - 2))
-    val written = "%04X".format(packet.check)
+fun CheckScene(parcel: Parcel, modifier: Modifier = Modifier) {
+    val worked = "%04X".format(parcel.sum())
+    val written = "%04X".format(parcel.check)
     Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CheckCard("on the parcel", written, 0)
-            Words(if (packet.checkOk) "=" else "≠", Modifier.padding(horizontal = 12.dp).pop(12), size = 44.sp, weight = 800)
+            Words("=", Modifier.padding(horizontal = 12.dp).pop(12), size = 44.sp, weight = 800)
             CheckCard("Eeko's own sum", worked, 6)
         }
     }

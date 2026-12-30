@@ -5,6 +5,7 @@ import io.github.aman0007.noctule.audio.AndroidPcmPort
 import io.github.aman0007.noctule.audio.AudioConfig
 import io.github.aman0007.noctule.audio.AudioDiagnostics
 import io.github.aman0007.noctule.audio.AudioProblem
+import io.github.aman0007.noctule.audio.MicrophoneGuard
 import io.github.aman0007.noctule.audio.OutputDeviceType
 import io.github.aman0007.noctule.audio.SensorConfig
 import io.github.aman0007.noctule.audio.UltrasonicChannelSensor
@@ -50,10 +51,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -102,18 +102,15 @@ public class NoctuleClient internal constructor(
     private val messageConfig: MessageConfig = MessageConfig(),
 ) : AutoCloseable {
 
-    private val listening = Listening(audioPort, preflightCheck)
+    private val listening =
+        MicrophoneGuard(audioPort, diagnostics.map { it.microphoneSilenced == true }, preflightCheck)
     private val port = listening.port
 
     /**
      * Why listening is on hold, or null while it works. A phone call or another app can take the
      * microphone away; listening then continues by itself afterwards. Show [AudioProblem.advice].
      */
-    public val listeningInterruption: Flow<AudioProblem?> =
-        combine(listening.interruption, diagnostics) { problem, audio ->
-            // Android 10 and later deliver silence instead of an error.
-            problem ?: AudioProblem.MicrophoneUnavailable("Silenced by Android").takeIf { audio.microphoneSilenced == true }
-        }.distinctUntilChanged()
+    public val listeningInterruption: Flow<AudioProblem?> get() = listening.interruption
 
     // One session for both directions, so that it can pause listening while it sends.
     private val texts by lazy {

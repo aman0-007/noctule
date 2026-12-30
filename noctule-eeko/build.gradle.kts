@@ -15,12 +15,17 @@ android {
         applicationId = "io.github.aman0007.noctule.eeko"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures { compose = true }
+
+    sourceSets {
+        // Reuse noctule-core's simulated room and modem.
+        getByName("test").kotlin.srcDir("../noctule-core/src/test/kotlin/io/github/aman0007/noctule/core/fakes")
+    }
 
     buildTypes {
         release {
@@ -45,20 +50,27 @@ kotlin {
     }
 }
 
+// The commit of this repository that JitPack builds the SDK from.
+val sdkVersion = "28afe31098"
+
 dependencies {
-    // The published SDK, as any other app would use it.
-    // -PlocalSdk builds against this checkout instead.
-    if (providers.gradleProperty("localSdk").isPresent) {
-        implementation(project(":noctule-android"))
-    } else {
-        implementation("com.github.aman0-007.noctule:noctule-android:28afe31098")
+    // The SDK's modules, straight, as an app does that wants more control than NoctuleClient gives.
+    // Published ones, like in any other app. -PlocalSdk builds against this checkout instead.
+    for (module in listOf("noctule-core", "noctule-audio", "noctule-auth", "noctule-modem-ggwave")) {
+        if (providers.gradleProperty("localSdk").isPresent) implementation(project(":$module"))
+        else implementation("com.github.aman0-007.noctule:$module:$sdkVersion")
     }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
     implementation(libs.activity.compose)
     testImplementation(libs.junit4)
     testImplementation(kotlin("test-junit"))
+    testImplementation(libs.coroutines.test)
     androidTestImplementation(libs.junit4)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(kotlin("test-junit"))
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { "UnitTest" in it.name }.configureEach {
+    compilerOptions.optIn.add("kotlinx.coroutines.ExperimentalCoroutinesApi")
 }

@@ -17,8 +17,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var port: AndroidPcmPort
     private lateinit var modem: GgwaveModem
     private lateinit var eeko: Eeko
-    private var afterAsking: (Boolean) -> Unit = {}
-    private val ask = registerForActivityResult(RequestPermission()) { afterAsking(it) }
+    private lateinit var booth: Booth
+    private var afterAsking: () -> Unit = {}
+    private var onReturn: () -> Unit = {}
+
+    /** Without the microphone, the action itself says what is wrong. */
+    private val ask = registerForActivityResult(RequestPermission()) { afterAsking() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,20 +30,29 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.light(TRANSPARENT, TRANSPARENT), SystemBarStyle.dark(TRANSPARENT))
         port = AndroidPcmPort(this)
         modem = GgwaveModem()
-        eeko = Eeko(lifecycleScope, modem, port)
-        setContent {
-            EekoScreen(
-                eeko,
-                onSend = { text -> withMicrophone { eeko.send(text, canHear = it) } },
-                onListen = { withMicrophone { eeko.startListening() } },
-            )
+        val radio = Radio(modem, port)
+        val stage = Stage(lifecycleScope, radio)
+        eeko = Eeko(lifecycleScope, radio, stage)
+        booth = Booth(radio, stage)
+        setContent { EekoScreen(eeko, booth, stage, ::withMicrophone) }
+    }
+
+    /** Never keeps the microphone on in the background, for example behind a phone call. */
+    override fun onStop() {
+        super.onStop()
+        if (eeko.listen.on) {
+            eeko.stop()
+            onReturn = eeko::startListening
+        } else if (booth.pause()) {
+            onReturn = booth::resume
         }
     }
 
-    /** Never keeps the microphone on in the background. */
-    override fun onStop() {
-        super.onStop()
-        if (eeko.listen.on) eeko.stop()
+    /** Goes on where [onStop] left off. */
+    override fun onStart() {
+        super.onStart()
+        onReturn()
+        onReturn = {}
     }
 
     override fun onDestroy() {
@@ -48,8 +61,8 @@ class MainActivity : ComponentActivity() {
         modem.close()
     }
 
-    private fun withMicrophone(action: (Boolean) -> Unit) {
-        if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) return action(true)
+    private fun withMicrophone(action: () -> Unit) {
+        if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) return action()
         afterAsking = action
         ask.launch(RECORD_AUDIO)
     }

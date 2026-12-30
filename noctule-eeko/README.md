@@ -5,37 +5,69 @@
 
 # The Noctule app
 
-Type a message on one phone, and another phone hears it. No internet, no Bluetooth, no pairing. Two cartoon
-bats show what happens to your words on the way. Every number, seal and note on the screen is the real one.
+Everything the SDK can do, on two phones. No internet, no Bluetooth, no pairing. Two cartoon bats show what
+happens on the way, and every number and note on the screen is the real one.
+
+| Tab | What it does |
+|---|---|
+| **Talk** | Eep sends a text of up to 280 bytes: 280 English letters, or about 90 Hindi letters |
+| **Listen** | Eeko hears it and answers |
+| **Tickets** | Signed tickets, crowds, roll calls, live checks and room signals |
+
+## Talk and listen
 
 | Eep, who talks | Eeko, who listens |
 |---|---|
 | 1. Say something | 1. All ears: live sound from the microphone |
 | 2. Letters to numbers | 2. I hear something: the notes that came in |
-| 3. Seal it | 3. Notes to numbers |
+| 3. Number it, so that a repeat is not a new message | 3. Notes to numbers |
 | 4. Pack it, with spare bytes | 4. Nothing broken: the check sums match |
-| 5. Numbers to notes | 5. The seal fits |
+| 5. Numbers to notes | 5. It's a new one |
 | 6. Eeeep! The sound plays | 6. Message for you |
 | 7. It got there: Eeko answered by sound | |
 
-If Eeko does not answer, Eep shouts again for about 20 seconds. Noise such as voices or keys does not wake Eeko up.
-
-## Try it
-
-1. Install Noctule on two phones. Turn off headphones on both.
-2. On one, choose **Listen** and tap **Start listening**.
-3. On the other, type a message and tap **Send**. Start with the phones about 30 cm apart.
+- If Eeko does not answer, Eep tries again, louder each time, and switches to a slower and clearer mode.
+- A long text goes in several parts, and only the missing ones are repeated.
+- After a phone call, or when another app gives the microphone back, listening goes on by itself.
 
 Tap the picture to skip ahead. At the end, tap any numbered dot to look at that step again.
 
+## Tickets
+
+Pick the same game on both phones, then a different role on each.
+
+| Game | One phone | The other |
+|---|---|---|
+| **Ticket** | Visitor: sends a signed ticket | Gate: checks it, and lets it in once |
+| **Crowd** | Visitors: wait for their number | Gate: asks who is waiting and calls them one by one |
+| **Roll call** | Students: wait for their number | Teacher: calls 1 to N and lists who is here |
+| **Live check** | Visitor: answers the question | Gate: asks a new question each time, so a recording does not work |
+| **Room signal** | Room: says which room it is | Phones: hear it and stay silent |
+
+Give every visitor or student a different number.
+
+## Try it
+
+1. Install the same version on both phones. Turn off headphones on both.
+2. On one, choose **Listen** and tap **Start listening**.
+3. On the other, type a message and tap **Send**. Start with the phones about 30 cm apart.
+
 ## What it uses
 
-The SDK comes from JitPack, like in any other app: `GgwaveModem` for the notes and `AndroidPcmPort` for the
-speaker and microphone. SDK tokens carry ticket numbers, not text, so the parcel layout is this app's own
-([Packet.kt](src/main/kotlin/io/github/aman0007/noctule/eeko/Packet.kt)). It does not use the SDK's tokens or replay ledger.
+The SDK's modules from JitPack, without `NoctuleClient`. It is an example of using the sessions yourself:
 
-- A message has room for 32 bytes: 32 English letters, or about 10 Hindi letters or 8 emoji.
-- Messages are not secret. The seal key is in this repository, so the seal only shows how sealing works.
+| File | SDK classes |
+|---|---|
+| [Radio.kt](src/main/kotlin/io/github/aman0007/noctule/eeko/Radio.kt) | `GgwaveModem`, `AndroidPcmPort`, `MicrophoneGuard`, `UltrasonicChannelSensor` |
+| [Eeko.kt](src/main/kotlin/io/github/aman0007/noctule/eeko/Eeko.kt) | `MessageSession` |
+| [Booth.kt](src/main/kotlin/io/github/aman0007/noctule/eeko/Booth.kt) | `SenderSession`, `ResponderSession`, `CallSession`, `GateSession`, `ChallengeSenderSession`, `ChallengeResponderSession`, `TokenSigner`, `TokenVerifier` |
+
+For most apps, [`NoctuleClient`](../README.md) does the same in fewer lines.
+
+- Messages are neither secret nor signed.
+- The ticket key is in this repository and on every phone, so these tickets are only for playing. In a real
+  app, only the gate and your server may have it.
+- The gate forgets used tickets when you start again. A real gate keeps them with `RoomReplayStore`.
 
 ## Build
 

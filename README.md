@@ -99,7 +99,7 @@ If a phone call or another app takes the microphone, listening waits and goes on
 | `noctule-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, redemption policies and the replay ledger. |
 | `noctule-android` | Android library (optional) | High-level `NoctuleClient` wrapper wiring all four modules into a simple API. |
 | `noctule-demo` | Android app | Small Kotlin test APK (`io.github.aman0007.noctule.demo`) for testing between two phones. |
-| `noctule-eeko` | Android app | [The Noctule app](noctule-eeko/README.md): type a text, and two cartoon bats show every step of its trip by sound. |
+| `noctule-eeko` | Android app | [The Noctule app](noctule-eeko/README.md): texts, tickets, crowds and roll calls, shown by two cartoon bats. Uses the modules without `NoctuleClient`. |
 
 ## Using in your Android app
 

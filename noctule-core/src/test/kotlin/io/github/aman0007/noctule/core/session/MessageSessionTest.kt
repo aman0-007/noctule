@@ -82,6 +82,26 @@ class MessageSessionTest {
     }
 
     @Test
+    fun `events carry the real frames, pieces and repeats`() = simulate { world ->
+        val a = world.phone(1)
+        val b = world.phone(2)
+        val events = mutableListOf<TextEvent>()
+        backgroundScope.launch { b.session.events().collect { events += it } }
+        val message = a.session.prepare("x".repeat(60))
+        assertEquals(2, message.frames.size)
+        repeat(2) { assertEquals(SendResult.Delivered, a.session.send(message)) }
+        assertEquals(
+            listOf(
+                TextEvent.PartHeard(message.frames[0], 1, 2),
+                TextEvent.TextHeard(message.text, message.frames),
+                TextEvent.Repeated(message.frames[0]),
+                TextEvent.Repeated(message.frames[1]),
+            ),
+            events,
+        )
+    }
+
+    @Test
     fun `an app may answer from inside its collector without cutting the reply off`() = simulate { world ->
         val a = world.phone(1)
         val b = world.phone(2)

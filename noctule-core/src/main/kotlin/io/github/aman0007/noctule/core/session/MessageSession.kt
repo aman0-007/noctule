@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -63,6 +64,29 @@ public data class SendProgress(
     val part: Int = 1,
     val parts: Int = 1,
 )
+
+/**
+ * A text and the exact frames that will carry it, from [MessageSession.prepare]. Sending the same one
+ * again is a repeat: a phone that already heard it answers, but does not deliver it twice.
+ */
+public class OutgoingText internal constructor(
+    public val text: String,
+    public val waitForReply: Boolean,
+    /** One, or several for a text over [TextBody.MAX_TEXT_BYTES] bytes. */
+    public val frames: List<Frame>,
+)
+
+/** What a listener hears, for apps that show more than the text. */
+public sealed interface TextEvent {
+    /** A new piece of a long text that is not complete yet. [part] runs from 1 to [parts]. */
+    public data class PartHeard(val frame: Frame, val part: Int, val parts: Int) : TextEvent
+
+    /** A new text, whole, with the frames that carried it. */
+    public data class TextHeard(val text: String, val frames: List<Frame>) : TextEvent
+
+    /** A frame that was already heard. The sender may have missed the reply. */
+    public data class Repeated(val frame: Frame) : TextEvent
+}
 
 public data class MessageConfig(
     /** Phones hear only messages on their own channel. Not a secret: any app can pick the same one. */
@@ -143,13 +167,23 @@ public class MessageSession(
         waitForReply: Boolean = true,
         tryFor: Duration = config.tryFor,
         onProgress: (SendProgress) -> Unit = {},
+    ): SendResult = send(prepare(text, waitForReply), tryFor, onProgress)
+
+    /** Works out the frames for [text] without sending them. The parameters are those of [send]. */
+    public fun prepare(text: String, waitForReply: Boolean = true): OutgoingText =
+        OutgoingText(text, waitForReply, toFrames(text, waitForReply))
+
+    /** Sends a [prepare]d text. */
+    public suspend fun send(
+        message: OutgoingText,
+        tryFor: Duration = config.tryFor,
+        onProgress: (SendProgress) -> Unit = {},
     ): SendResult {
         require(tryFor.isFinite() && tryFor.isPositive()) { "tryFor must be finite and positive" }
-        val frames = toFrames(text, waitForReply)
         return speaking.withLock {
             sending.value = true
             try {
-                microphone.withLock { withContext(dispatcher) { transmit(frames, waitForReply, tryFor, onProgress) } }
+                microphone.withLock { withContext(dispatcher) { transmit(message, tryFor, onProgress) } }
             } finally {
                 sending.value = false
             }
@@ -161,7 +195,10 @@ public class MessageSession(
      * that ask for it. Fails with [NoctuleAudioException] if the microphone is lost. Only one collection
      * at a time.
      */
-    public fun messages(): Flow<String> = channelFlow {
+    public fun messages(): Flow<String> = events().mapNotNull { (it as? TextEvent.TextHeard)?.text }
+
+    /** Like [messages], but also tells about pieces and repeats. Use one or the other. */
+    public fun events(): Flow<TextEvent> = channelFlow {
         check(listening.tryLock()) { "Already listening" }
         try {
             sending.collectLatest { busy ->
@@ -182,24 +219,23 @@ public class MessageSession(
     }
 
     private suspend fun transmit(
-        frames: List<Frame>,
-        waitForReply: Boolean,
+        message: OutgoingText,
         tryFor: Duration,
         onProgress: (SendProgress) -> Unit,
     ): SendResult = try {
         HalfDuplexLink.use(port, clock, timing.selfEchoTail) { link ->
-            for ((index, frame) in frames.withIndex()) {
+            for ((index, frame) in message.frames.withIndex()) {
                 val report = { step: SendStep, attempt: Int ->
-                    onProgress(SendProgress(step, attempt, index + 1, frames.size))
+                    onProgress(SendProgress(step, attempt, index + 1, message.frames.size))
                 }
-                if (waitForReply) {
+                if (message.waitForReply) {
                     val attempts = attemptsWithoutReply(link, frame, tryFor, report) ?: continue
                     return@use if (attempts == 0) SendResult.ChannelBusy else SendResult.NoReply
                 } else if (!repeater.playOnce(link, frame, config.profile, report = report)) {
                     return@use SendResult.ChannelBusy
                 }
             }
-            if (waitForReply) SendResult.Delivered else SendResult.Sent
+            if (message.waitForReply) SendResult.Delivered else SendResult.Sent
         }
     } catch (e: NoctuleAudioException) {
         SendResult.Failed(e)
@@ -220,7 +256,7 @@ public class MessageSession(
         return (outcome as? Repeater.Outcome.Unanswered)?.attempts
     }
 
-    private suspend fun hear(deliver: (String) -> Unit): Unit =
+    private suspend fun hear(deliver: (TextEvent) -> Unit): Unit =
         HalfDuplexLink.use(port, clock, timing.selfEchoTail) { link ->
             modem.openDecoder(listenFor).use { decoder ->
                 while (true) {
@@ -236,7 +272,7 @@ public class MessageSession(
         link: HalfDuplexLink,
         decoder: AcousticModem.Decoder,
         decodedAt: Long,
-        deliver: (String) -> Unit,
+        deliver: (TextEvent) -> Unit,
     ) {
         val frame = heard.frame
         if (frame.domainId != config.channel) return
@@ -249,7 +285,13 @@ public class MessageSession(
         try {
             val isNew = answered[frame] == null
             answered[frame] = Unit
-            if (isNew) (whole?.text ?: part?.let(::join))?.let(deliver)
+            deliver(
+                when {
+                    !isNew -> TextEvent.Repeated(frame)
+                    whole != null -> TextEvent.TextHeard(whole.text, listOf(frame))
+                    else -> join(checkNotNull(part)) ?: TextEvent.PartHeard(frame, part.index + 1, part.count)
+                },
+            )
             if (mayReply) reply(heard, isNew, link, decoder, decodedAt)
         } finally {
             if (mayReply) speaking.unlock()
@@ -257,7 +299,7 @@ public class MessageSession(
     }
 
     /** Keeps [part], and returns the whole text once no part is missing. */
-    private fun join(part: TextPart): String? {
+    private fun join(part: TextPart): TextEvent.TextHeard? {
         val key = part.nonce to part.count
         val parts = partial[key] ?: arrayOfNulls(part.count)
         parts[part.index] = part
@@ -267,7 +309,8 @@ public class MessageSession(
             return null
         }
         partial.remove(key)
-        return TextPart.join(complete)
+        val text = TextPart.join(complete) ?: return null
+        return TextEvent.TextHeard(text, complete.map { it.toFrame(config.channel) })
     }
 
     private suspend fun reply(
