@@ -4,7 +4,7 @@ import { COATS, INK, drawBat, noteColor } from './look.js';
 import { places } from './places.js';
 import { voice } from './room.js';
 import { snippets } from './snippets.js';
-import { audio, play, speaker } from './speaker.js';
+import { play } from './speaker.js';
 import { Stage, calm } from './stage.js';
 import { MAX_TEXT_BYTES, textBytes, textFrames } from './wire.js';
 
@@ -14,13 +14,6 @@ const element = (tag, props = {}, ...children) => {
   made.append(...children);
   return made;
 };
-
-$('sound').addEventListener('click', () => {
-  speaker.on = !speaker.on;
-  $('sound').setAttribute('aria-pressed', speaker.on);
-  $('sound').textContent = speaker.on ? 'Sound on' : 'Sound off';
-  if (speaker.on) audio();
-});
 
 // The top: a message from Eep to Eeko
 

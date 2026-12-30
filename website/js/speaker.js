@@ -6,16 +6,11 @@ const SHIFT_HZ = 14_200;
 const LOUDNESS = 0.25;
 let context;
 
-/** Browsers allow sound only after a tap or a key, so call this from one. */
-export function audio() {
+/** Plays samples and resolves when they are over. Browsers allow this only after a tap or a key. */
+export function play(pcm) {
   context ??= new AudioContext({ sampleRate: RATE });
   if (context.state === 'suspended') context.resume().catch(() => {});
-  return context;
-}
-
-/** Plays samples and resolves when they are over. */
-export function play(pcm, volume = 1) {
-  const c = audio();
+  const c = context;
   const source = new AudioBufferSourceNode(c, { buffer: new AudioBuffer({ length: pcm.length, sampleRate: RATE }) });
   source.buffer.copyToChannel(pcm, 0);
   const mixer = new GainNode(c, { gain: 0 });
@@ -23,7 +18,7 @@ export function play(pcm, volume = 1) {
   shift.connect(mixer.gain);
   source.connect(mixer)
     .connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: 5_800 }))
-    .connect(new GainNode(c, { gain: volume * LOUDNESS }))
+    .connect(new GainNode(c, { gain: LOUDNESS }))
     .connect(c.destination);
   shift.start();
   source.start();
@@ -34,11 +29,3 @@ export function play(pcm, volume = 1) {
     };
   });
 }
-
-/** The switch at the top of the page. */
-export const speaker = {
-  on: false,
-  play(pcm, volume) {
-    if (this.on) play(pcm, volume);
-  },
-};

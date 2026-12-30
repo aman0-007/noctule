@@ -1,6 +1,5 @@
 // What bats do on a stage. Each step really happens: a sound is made, sent through a simulated room, and decoded.
 import { attempt, hear, voice } from './room.js';
-import { speaker } from './speaker.js';
 import { TextReader, same, textAck, textFrames, unpack } from './wire.js';
 
 const STOPPED = Symbol('stopped');
@@ -73,7 +72,6 @@ class Scene {
     const sound = voice(bytes, speed ?? plan.speed);
     if (!keepMood) from.mood = 'shout';
     for (const bat of to) if (bat.mood !== 'sad') bat.mood = 'listen';
-    if (fast < 2) speaker.play(sound.pcm, plan.volume);
     await this.stage.fly(from, to, sound.notes, (sound.seconds * 1000) / fast, { strength: plan.volume });
     this.alive();
     if (!keepMood) from.mood = 'listen';
