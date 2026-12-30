@@ -3,27 +3,22 @@ package io.github.aman0007.noctule.core.session
 import io.github.aman0007.noctule.core.audio.MonotonicClock
 import io.github.aman0007.noctule.core.audio.PcmPort
 import io.github.aman0007.noctule.core.audio.NoctuleAudioException
-import io.github.aman0007.noctule.core.auth.AuthResult
 import io.github.aman0007.noctule.core.auth.FrameAuthenticator
 import io.github.aman0007.noctule.core.internal.HalfDuplexLink
-import io.github.aman0007.noctule.core.internal.SlidingWindowCache
+import io.github.aman0007.noctule.core.internal.HeardFrame
+import io.github.aman0007.noctule.core.internal.TokenDesk
 import io.github.aman0007.noctule.core.modem.AcousticModem
 import io.github.aman0007.noctule.core.modem.DecoderConfig
-import io.github.aman0007.noctule.core.modem.ModemException
 import io.github.aman0007.noctule.core.modem.ModemProfile
-import io.github.aman0007.noctule.core.modem.RawPayload
 import io.github.aman0007.noctule.core.wire.AckStatus
 import io.github.aman0007.noctule.core.wire.Frame
 import io.github.aman0007.noctule.core.wire.FrameClass
 import io.github.aman0007.noctule.core.wire.FrameDecodeResult
 import io.github.aman0007.noctule.core.wire.FrameError
-import io.github.aman0007.noctule.core.wire.FrameType
-import io.github.aman0007.noctule.core.wire.TokenBody
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
@@ -32,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import java.util.ArrayDeque
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 
 public data class ResponderConfig(
@@ -63,14 +57,12 @@ public data class ResponderConfig(
 public class ResponderSession(
     private val modem: AcousticModem,
     private val port: PcmPort,
-    private val authenticator: FrameAuthenticator,
+    authenticator: FrameAuthenticator,
     private val config: ResponderConfig,
     private val timing: LinkTiming = LinkTiming(),
     private val clock: MonotonicClock = MonotonicClock.SYSTEM,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    private data class TokenKey(val domainId: Int, val subjectId: Long, val nonce: Int)
-    private class Decision(val token: Frame, val ack: Frame?)
     private class ByteKey(val bytes: ByteArray) {
         override fun equals(other: Any?): Boolean = other is ByteKey && bytes.contentEquals(other.bytes)
         override fun hashCode(): Int = bytes.contentHashCode()
@@ -126,11 +118,7 @@ public class ResponderSession(
         }
     }
 
-    // Separate caches so expired or already-redeemed spam cannot evict live VERIFIED tokens.
-    private val recentVerified =
-        SlidingWindowCache<TokenKey, Decision>(config.duplicateWindow, config.maxRememberedTokens, clock)
-    private val recentRejected =
-        SlidingWindowCache<TokenKey, Decision>(config.duplicateWindow, config.maxRememberedTokens, clock)
+    private val desk = TokenDesk(modem, authenticator, config, timing, clock)
     private val listening = Mutex()
 
     init {
@@ -163,7 +151,12 @@ public class ResponderSession(
                         val seen = if (payloads.size > 1) HashSet<ByteKey>(payloads.size * 2) else null
                         for (raw in payloads) {
                             if (seen != null && !seen.add(ByteKey(raw.bytes))) continue
-                            handle(raw, link, decoder, buffer::offer)
+                            when (val result = Frame.decode(raw.bytes)) {
+                                is FrameDecodeResult.Valid ->
+                                    desk.handle(HeardFrame(result.frame, raw.profile), link, decoder, buffer::offer)
+                                is FrameDecodeResult.Invalid ->
+                                    buffer.offer(ResponderEvent.Dropped(result.error.toDropReason()))
+                            }
                         }
                     }
                 }
@@ -177,72 +170,6 @@ public class ResponderSession(
             listening.unlock()
         }
     }.buffer(Channel.RENDEZVOUS).flowOn(dispatcher)
-
-    private suspend fun handle(
-        raw: RawPayload,
-        link: HalfDuplexLink,
-        decoder: AcousticModem.Decoder,
-        emit: (ResponderEvent) -> Unit,
-    ) {
-        val decodedAt = clock.nanos()
-        val token = when (val result = Frame.decode(raw.bytes)) {
-            is FrameDecodeResult.Valid -> result.frame
-            is FrameDecodeResult.Invalid -> return emit(ResponderEvent.Dropped(result.error.toDropReason()))
-        }
-        if (token.type != FrameType.TOKEN) return emit(ResponderEvent.Dropped(DropReason.UNSUPPORTED))
-        if (token.domainId != config.domainId) return emit(ResponderEvent.Dropped(DropReason.OTHER_DOMAIN))
-
-        val body = TokenBody.parse(token)
-        val key = TokenKey(token.domainId, body.subjectId, body.nonce)
-        val known = recentVerified[key]?.takeIf { it.token == token }
-            ?: recentRejected[key]?.takeIf { it.token == token }
-        // Compare the whole frame: a forgery that reuses a known key must still be verified.
-        if (known != null) {
-            emit(ResponderEvent.DuplicateSuppressed(token))
-            known.ack?.let { sendAck(it, token, raw.profile, decodedAt, link, decoder, emit) }
-            return
-        }
-
-        val status = when (val result = authenticator.verify(token)) {
-            is AuthResult.Authentic -> result.status
-            AuthResult.Unauthentic -> return emit(ResponderEvent.Dropped(DropReason.UNAUTHENTIC))
-        }
-        // Emitted first: the token is already redeemed, so a failure below must not lose the admission.
-        emit(
-            if (status == AckStatus.VERIFIED) ResponderEvent.Accepted(token)
-            else ResponderEvent.Rejected(token, status),
-        )
-        val ack = if (config.acknowledge) authenticator.createAck(token, status) else null
-        val target = if (status == AckStatus.VERIFIED) recentVerified else recentRejected
-        target[key] = Decision(token, ack)
-        ack?.let { sendAck(it, token, raw.profile, decodedAt, link, decoder, emit) }
-    }
-
-    /** Skips listen-before-talk: the idle guard already keeps other senders out of this gap. */
-    private suspend fun sendAck(
-        ack: Frame,
-        token: Frame,
-        profile: ModemProfile,
-        decodedAt: Long,
-        link: HalfDuplexLink,
-        decoder: AcousticModem.Decoder,
-        emit: (ResponderEvent) -> Unit,
-    ) {
-        val pcm = try {
-            modem.encode(ack.encode(), profile)
-        } catch (e: ModemException) {
-            emit(ResponderEvent.AckFailed(token, e))
-            return
-        }
-        val elapsedNanos = (clock.nanos() - decodedAt).coerceAtLeast(0L)
-        delay(timing.ackTurnaround - elapsedNanos.nanoseconds)
-        try {
-            link.transmit(pcm)
-        } catch (e: NoctuleAudioException) {
-            emit(ResponderEvent.AckFailed(token, e))
-        }
-        decoder.reset()
-    }
 
     private fun FrameError.toDropReason(): DropReason = when (this) {
         FrameError.BAD_CRC, FrameError.BAD_LENGTH -> DropReason.CORRUPT
