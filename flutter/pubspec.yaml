@@ -3,7 +3,6 @@ description: Send texts and offline tickets between nearby phones with near-ultr
 version: 0.1.0
 homepage: https://aman0-007.github.io/noctule/
 repository: https://github.com/aman0-007/noctule/tree/main/flutter
-publish_to: none # Until the project has a licence, which pub.dev requires.
 
 environment:
   sdk: ^3.5.0

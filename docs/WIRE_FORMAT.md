@@ -154,7 +154,7 @@ ticket gets `ALREADY_REDEEMED` at once.
 - **Validators are independent.** Until they share redemptions, each admits the same ticket or token once.
 - **Sound can be relayed.** Nothing here measures distance.
 
-The [README](../README.md#security-what-the-app-must-handle) says what an app should do about each.
+[Before you go live](GOING_LIVE.md) says what an app should do about each.
 
 ## Timing
 

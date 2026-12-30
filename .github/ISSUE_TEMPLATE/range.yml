@@ -1,0 +1,30 @@
+name: How far did it work?
+description: Tell us about your phones, so that others know what to expect
+title: "Range: "
+body:
+  - type: input
+    id: sender
+    attributes:
+      label: Phone that talked
+      placeholder: Pixel 8
+    validations:
+      required: true
+  - type: input
+    id: listener
+    attributes:
+      label: Phone that listened
+      placeholder: Galaxy A14
+    validations:
+      required: true
+  - type: input
+    id: distance
+    attributes:
+      label: Longest distance that worked
+      placeholder: 20 cm
+    validations:
+      required: true
+  - type: input
+    id: place
+    attributes:
+      label: Where were you?
+      placeholder: Quiet room, busy street, classroom

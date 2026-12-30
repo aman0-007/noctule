@@ -1,6 +1,9 @@
 # Logos and bats
 
-Nothing here has a background except `icon`, the banner and the social preview.
+Use these when you write or talk about Noctule. `social-preview.png` is the picture that links to the project show, and
+`app.gif` shows the app passing a message.
+
+The others have no background, except `icon` and the banner.
 
 | File | Looks like | Use it on |
 |---|---|---|

@@ -1,14 +1,18 @@
 # Noctule for Flutter
 
-Texts and offline tickets between nearby phones, over near-ultrasonic sound. No internet, Bluetooth or pairing.
+Send texts and tickets between nearby phones with sound. No internet, no Bluetooth, no pairing.
 
-**Android only** (8 or newer). There is no iPhone version of the SDK yet; there, calls fail with
-`NoctuleErrorCode.unsupported`. Phones with Flutter, React Native and Kotlin apps understand each other.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/aman0-007/noctule/main/docs/brand/app.gif" alt="Two phones pass a message with the Noctule app" width="480">
+</p>
 
-## Set up
+**Android 8 or newer only.** There is no iPhone version yet. On an iPhone, calls fail with the code `unsupported`.
+
+## 1. Install
+
+In `pubspec.yaml`:
 
 ```yaml
-# pubspec.yaml
 dependencies:
   noctule:
     git:
@@ -16,56 +20,128 @@ dependencies:
       path: flutter
 ```
 
+In `android/app/build.gradle.kts`:
+
 ```kotlin
-// android/app/build.gradle.kts
-minSdk = 26
+android {
+    defaultConfig {
+        minSdk = 26
+    }
+}
 ```
 
 Tested with Flutter 3.50.
 
-If Gradle cannot find `com.github.aman0-007.noctule`, your project only allows repositories from its settings file.
-Add `maven("https://jitpack.io")` there.
+## 2. Send your first message
 
-## Texts
+Put this in `lib/main.dart`, run it on two phones, and hold them close. Each phone says hello, and shows what it hears.
 
 ```dart
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:noctule/noctule.dart';
 
-final noctule = Noctule.instance;
+void main() => runApp(const MaterialApp(home: HelloPage()));
 
-if (!await noctule.requestMicrophone()) return;
+class HelloPage extends StatefulWidget {
+  const HelloPage({super.key});
 
-// Hear texts. Cancel the subscription when your screen closes.
-final subscription = noctule.messages().listen(
-  (text) => print('Heard $text'),
-  onError: (error) => print(error.message), // For example "Disconnect your headphones."
-);
+  @override
+  State<HelloPage> createState() => _HelloPageState();
+}
 
-// Send one.
-final result = await noctule.send('Hello', onProgress: (it) => print('Try ${it.attempt}'));
-if (result.status == SendStatus.delivered) print('Someone heard it');
+class _HelloPageState extends State<HelloPage> {
+  final noctule = Noctule.instance;
+  StreamSubscription<String>? listening;
+  String status = 'Say hello';
+
+  @override
+  void initState() {
+    super.initState();
+    listen();
+  }
+
+  Future<void> listen() async {
+    if (!await noctule.requestMicrophone()) return show('Noctule needs the microphone');
+    if (!mounted) return;
+    listening = noctule.messages().listen(
+          (text) => show('Heard: $text'),
+          onError: (Object error) => show(error is NoctuleException ? error.message : '$error'),
+        );
+  }
+
+  Future<void> sayHello() async {
+    show('Sending…');
+    try {
+      final result = await noctule.send('Hello');
+      show(result.status == SendStatus.delivered ? 'The other phone heard it' : 'Nobody replied. Hold the phones closer');
+    } on NoctuleException catch (error) {
+      show(error.message);
+    }
+  }
+
+  void show(String text) {
+    if (mounted) setState(() => status = text);
+  }
+
+  @override
+  void dispose() {
+    listening?.cancel(); // turns the microphone off
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(child: Text(status, style: const TextStyle(fontSize: 28))),
+        floatingActionButton: FloatingActionButton(onPressed: sayHello, child: const Icon(Icons.waving_hand)),
+      );
+}
 ```
 
-Anyone nearby can read or send texts. For anything that matters, use tickets.
+That is all. The package brings the microphone permission with it.
 
-## Tickets and attendance
+### Useful options
+
+| You want to | Write |
+|---|---|
+| Show "Trying again" | `send(text, onProgress: (it) => show('Try ${it.attempt}'))` |
+| Reach many phones at once | `send(text, waitForReply: false)` |
+| Keep trying for longer than 20 seconds | `send(text, tryFor: const Duration(minutes: 1))` |
+| Check the phone before you start | `(await noctule.preflight())?.advice`, for example "Disconnect your headphones" |
+| Know when a phone call pauses listening | `noctule.interruptions()` |
+
+A text can hold 280 English letters, or about 90 Hindi ones. Long texts take about 4 seconds for each 35 letters.
+
+## 3. Tickets and attendance
+
+Two kinds of key make this work:
+
+- The **issuer key** belongs to your event. Only your server and the gate have it.
+- Each visitor's phone gets its own **ticket key**. [How your server makes them](https://github.com/aman0-007/noctule/blob/main/docs/KEYS.md).
 
 ```dart
-// On the visitor's phone. Your server made this key for ticket 42.
-final key = TokenKey.fromJson(jsonFromYourServer);
-final result = await noctule.sendToken(key);
+// On the visitor's phone, with the JSON from your server
+final ticket = TokenKey.fromJson(json);
+final result = await noctule.sendToken(ticket);
 if (result.status == TicketStatus.verified) print('Welcome!');
-
-// On the organiser's phone.
-final gate = noctule.listen([issuerKey]).listen((event) {
-  if (event.type == GateEventType.accepted) print('Let in ${event.subjectId}');
-  if (event.type == GateEventType.alreadyUsed) print('Ticket ${event.subjectId} was already used');
-});
 ```
 
-[How a server makes keys](../docs/KEYS.md). `noctule.deriveKey` does the same on a phone, for tests.
+```dart
+// On the gate's phone
+final gate = noctule.listen([issuerKey]).listen((event) {
+  if (event.type == GateEventType.accepted) print('Let in ${event.subjectId}');
+  if (event.type == GateEventType.alreadyUsed) print('Ticket ${event.subjectId} was used before');
+});
 
-| You want to | Organiser | Visitor |
+await gate.cancel(); // when you are done
+```
+
+`subjectId` is your number for the ticket or person.
+
+### Pick the one you need
+
+| You want to | On the gate's phone | On the visitor's phone |
 |---|---|---|
 | Check one person at a time | `listen` | `sendToken` |
 | Let a crowd in | `admitCrowd` | `waitForCall` |
@@ -73,14 +149,34 @@ final gate = noctule.listen([issuerKey]).listen((event) {
 | Refuse recordings | `listenForChallenges` | `respondToChallenge` |
 | Tell a whole room something signed | `sendToken` with a broadcast key | `listen` with the same key |
 
-To upload who came, use `configure(keepUntilSynced: true)`, then `unsynced()` and `markSynced(...)`.
+Attendance, for example:
 
-## Good to know
+```dart
+// On every student's phone
+await noctule.waitForCall(ticket);
 
-- The microphone does one thing at a time. Only `send` works during `messages`; anything else fails with `busy`.
-- `stop()` turns everything off. Listen only while your screen is visible, because Android gives apps in the
-  background silence.
-- Hold the phones close. About 20 cm was the most in the first tests, and few phone models have been tried.
-- Read [the security notes](../README.md#security-what-the-app-must-handle) before you use tickets for real.
+// On the teacher's phone. Takes about 3.5 seconds for each student who is there.
+noctule.rollCall([issuerKey], classList).listen((event) {
+  if (event.type == GateEventType.accepted) print('${event.subjectId} is here');
+  if (event.type == GateEventType.missing) print('${event.subjectId} is missing');
+});
+```
 
-[example](example) is a small app with texts, tickets and a gate.
+A ticket lets someone in once. For a pass that may be used again, pass `singleUse: false`.
+
+## If something does not work
+
+| What you see | What to do |
+|---|---|
+| `minSdkVersion … cannot be smaller than version 26` | Set `minSdk = 26`, as in step 1 |
+| Gradle cannot find `com.github.aman0-007.noctule` | Add `maven("https://jitpack.io")` where your project lists its repositories |
+| Nobody replies | Hold the phones within 20 cm, take off thick cases, and check that the other phone is listening |
+| "Disconnect your headphones" | The sound must come from the phone's own speaker |
+| Nothing is heard in the background | Android gives hidden apps silence. Listen while your screen is visible |
+| Error `busy` | The microphone does one thing at a time. Only `send` works together with `messages`. `stop()` ends everything |
+
+## Before you publish
+
+Read [Before you go live](https://github.com/aman0-007/noctule/blob/main/docs/GOING_LIVE.md).
+
+[The example app](https://github.com/aman0-007/noctule/blob/main/flutter/example) has texts, tickets and a gate.

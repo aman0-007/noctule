@@ -1,12 +1,23 @@
-<p align="center">
-  <img src="../docs/brand/eep.svg" alt="Eep, an orange bat, shouting" width="220">
-  <img src="../docs/brand/eeko.svg" alt="Eeko, a teal bat, listening" width="220">
-</p>
-
 # The Noctule app
 
-Everything the SDK can do, on two phones. No internet, no Bluetooth, no pairing. Two cartoon bats show what
-happens on the way, and every number and note on the screen is the real one.
+Try everything Noctule can do, on two phones. No internet, no Bluetooth, no pairing. Two cartoon bats, Eep and
+Eeko, show what happens on the way. Every number and note on the screen is real.
+
+<p align="center"><a href="https://aman0-007.github.io/noctule/#app"><b>Download it for Android</b></a></p>
+
+<p align="center">
+  <img src="../docs/brand/app.gif" alt="Eep turns a message into notes and sings them. Eeko hears them and shows the message." width="560">
+</p>
+
+## Try it
+
+1. Install the same version on both phones. Turn off headphones, and turn the volume up.
+2. On one phone, choose **Listen** and tap **Start listening**.
+3. On the other, type a message and tap **Send**. Hold the phones within 20 cm of each other.
+
+If Android will not install it over an older one, remove that one first.
+
+## What is in it
 
 | Tab | What it does |
 |---|---|
@@ -46,15 +57,10 @@ Pick the same game on both phones, then a different role on each.
 
 Give every visitor or student a different number.
 
-## Try it
+## For developers
 
-1. Install the same version on both phones. Turn off headphones on both.
-2. On one, choose **Listen** and tap **Start listening**.
-3. On the other, type a message and tap **Send**. Start with the phones about 30 cm apart.
-
-## What it uses
-
-The SDK's modules from JitPack, without `NoctuleClient`. It is an example of using the sessions yourself:
+Most apps should use [`NoctuleClient`](../docs/KOTLIN.md), which does the same in fewer lines. This app uses the parts
+of the SDK directly, as an example of that:
 
 | File | SDK classes |
 |---|---|
@@ -62,14 +68,12 @@ The SDK's modules from JitPack, without `NoctuleClient`. It is an example of usi
 | [Eeko.kt](src/main/kotlin/io/github/aman0007/noctule/eeko/Eeko.kt) | `MessageSession` |
 | [Booth.kt](src/main/kotlin/io/github/aman0007/noctule/eeko/Booth.kt) | `SenderSession`, `ResponderSession`, `CallSession`, `GateSession`, `ChallengeSenderSession`, `ChallengeResponderSession`, `TokenSigner`, `TokenVerifier` |
 
-For most apps, [`NoctuleClient`](../README.md) does the same in fewer lines.
-
 - Messages are neither secret nor signed.
 - The ticket key is in this repository and on every phone, so these tickets are only for playing. In a real
   app, only the gate and your server may have it.
 - The gate forgets used tickets when you start again. A real gate keeps them with `RoomReplayStore`.
 
-## Build
+### Build
 
 ```bash
 ./gradlew :noctule-eeko:assembleRelease             # with the SDK from JitPack

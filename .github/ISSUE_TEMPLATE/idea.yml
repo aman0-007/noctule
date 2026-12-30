@@ -1,0 +1,10 @@
+name: Idea
+description: Something Noctule should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do with it?
+    validations:
+      required: true

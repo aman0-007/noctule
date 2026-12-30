@@ -74,6 +74,12 @@ afterEvaluate {
                     name.set("Noctule Auth")
                     description.set("HMAC tokens, key derivation/rotation, redemption policies, and Room replay ledger for the Noctule.")
                     url.set("https://github.com/aman0-007/noctule")
+                    licenses {
+                        license {
+                            name.set("Apache-2.0")
+                            url.set("https://www.apache.org/licenses/LICENSE-2.0")
+                        }
+                    }
                     scm {
                         url.set("https://github.com/aman0-007/noctule")
                     }

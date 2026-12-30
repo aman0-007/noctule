@@ -46,6 +46,12 @@ publishing {
                 name.set("Noctule Core")
                 description.set("Wire format, session state machines, and contracts for the Noctule proximity SDK.")
                 url.set("https://github.com/aman0-007/noctule")
+                licenses {
+                    license {
+                        name.set("Apache-2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0")
+                    }
+                }
                 scm {
                     url.set("https://github.com/aman0-007/noctule")
                 }

@@ -1,0 +1,27 @@
+name: Something does not work
+description: Tell us what happened
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: made-with
+    attributes:
+      label: What do you use?
+      options: [The Noctule app, Kotlin, Flutter, React Native, The website]
+    validations:
+      required: true
+  - type: input
+    id: phones
+    attributes:
+      label: Both phones, and their Android versions
+      placeholder: Pixel 8 with Android 15, Galaxy A14 with Android 14
+  - type: textarea
+    id: more
+    attributes:
+      label: Code or log
+      render: text
