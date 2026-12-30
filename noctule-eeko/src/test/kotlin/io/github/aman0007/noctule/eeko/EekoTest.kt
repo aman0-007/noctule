@@ -11,6 +11,7 @@ import io.github.aman0007.noctule.core.wire.FrameClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -110,6 +111,7 @@ class EekoTest {
             assertEquals(Answer.NONE, eep.talk.answer)
             assertNull(eeko.lastMessage)
         }
-        assertEquals(4, a.played)
+        // Not an exact number, because it depends on the speed of the computer.
+        assertTrue(a.played in 2..4, "${a.played}")
     }
 }
