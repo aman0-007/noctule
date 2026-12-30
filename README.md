@@ -34,7 +34,7 @@ Android 8 (API 26) or newer, on both phones.
 maven { url = uri("https://jitpack.io") }
 
 // app/build.gradle.kts
-implementation("com.github.aman0-007.noctule:noctule-android:020cdac833")
+implementation("com.github.aman0-007.noctule:noctule-android:28afe31098")
 ```
 
 **2. Ask for the microphone** (the SDK's manifest already declares `RECORD_AUDIO`)
@@ -104,7 +104,7 @@ If a phone call or another app takes the microphone, listening waits and goes on
 ## Using in your Android app
 
 > **v0.1.0 has a playback bug:** it never uses its preferred playback mode, and `RoutePolicy.ForceSpeaker` can stall.
-> It also has no `send` and `messages`. Until the next release, use commit `020cdac833` in place of `v0.1.0`.
+> It also has no `send` and `messages`. Until the next release, use commit `28afe31098` in place of `v0.1.0`.
 
 ### Via JitPack (recommended — no token required)
 
@@ -125,7 +125,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.noctule:noctule-android:020cdac833")
+    implementation("com.github.aman0-007.noctule:noctule-android:28afe31098")
 }
 ```
 
@@ -171,10 +171,10 @@ for each phone that is there.
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.noctule:noctule-core:020cdac833")         // JVM or Android, standalone
-    implementation("com.github.aman0-007.noctule:noctule-modem-ggwave:020cdac833") // modem + noctule-core only
-    implementation("com.github.aman0-007.noctule:noctule-audio:020cdac833")        // audio + noctule-core only
-    implementation("com.github.aman0-007.noctule:noctule-auth:020cdac833")         // auth + replay DB + noctule-core only
+    implementation("com.github.aman0-007.noctule:noctule-core:28afe31098")         // JVM or Android, standalone
+    implementation("com.github.aman0-007.noctule:noctule-modem-ggwave:28afe31098") // modem + noctule-core only
+    implementation("com.github.aman0-007.noctule:noctule-audio:28afe31098")        // audio + noctule-core only
+    implementation("com.github.aman0-007.noctule:noctule-auth:28afe31098")         // auth + replay DB + noctule-core only
 }
 ```
 
