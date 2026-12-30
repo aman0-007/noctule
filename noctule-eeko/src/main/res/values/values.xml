@@ -2,7 +2,10 @@
 <resources>
     <string name="app_name">Noctule</string>
     <color name="dusk">#FFB26B</color>
+    <!-- The app icon. values-night has its colours for the dark theme. -->
     <color name="icon_background">#FF9C94</color>
+    <color name="icon_seal">#E4572E</color>
+    <color name="icon_mark">#FFF6E3</color>
     <style name="Eeko" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/dusk</item>
     </style>
