@@ -8,7 +8,6 @@ plugins {
 android {
     namespace = "dev.sonicsdk.demo"
     compileSdk = libs.versions.compileSdk.get().toInt()
-    ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
         applicationId = "dev.sonicsdk.demo"
@@ -43,8 +42,5 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":sonic-core"))
-    implementation(project(":sonic-modem-ggwave"))
-    implementation(project(":sonic-audio"))
-    implementation(project(":sonic-auth"))
+    implementation("com.github.aman0-007.sonic-sdk:sonic-android:v0.1.0")
 }
