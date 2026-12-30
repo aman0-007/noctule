@@ -1,0 +1,28 @@
+jdk:
+  - openjdk21
+
+before_install:
+  - |
+    SDKMANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+    if [ ! -x "$SDKMANAGER" ]; then
+      SDKMANAGER="$(command -v sdkmanager)"
+    fi
+    yes | "$SDKMANAGER" --licenses > /dev/null
+    "$SDKMANAGER" --install \
+      "platforms;android-36" \
+      "build-tools;35.0.0" \
+      "ndk;28.2.13676358" \
+      "cmake;3.22.1"
+
+install:
+  - |
+    ./gradlew \
+      -PSONIC_GROUP="${GROUP}.${ARTIFACT}" \
+      -PSONIC_VERSION="${VERSION}" \
+      :sonic-core:publishToMavenLocal \
+      :sonic-audio:publishToMavenLocal \
+      :sonic-auth:publishToMavenLocal \
+      :sonic-modem-ggwave:publishToMavenLocal \
+      :sonic-android:publishToMavenLocal \
+      -x test \
+      --stacktrace

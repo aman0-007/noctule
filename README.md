@@ -14,23 +14,26 @@ See also the [wire format](docs/WIRE_FORMAT.md).
 
 ## Using in your Android app
 
-Add the GitHub Packages repository in `settings.gradle.kts` (all modules are published independently as `dev.sonicsdk:<module>:<version>` when a `v*` tag is pushed via `.github/workflows/publish.yml`):
+### Via JitPack (recommended — no token required)
+
+Add JitPack in `settings.gradle.kts`:
 
 ```kotlin
-maven {
-    url = uri("https://maven.pkg.github.com/aman0-007/sonic-sdk")
-    credentials {
-        username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
-        password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("https://jitpack.io") }
     }
 }
 ```
 
-### Option 1: All-in-one (simplest)
+#### Option 1: All-in-one (simplest)
 
 ```kotlin
 dependencies {
-    implementation("dev.sonicsdk:sonic-android:0.1.0")
+    implementation("com.github.aman0-007.sonic-sdk:sonic-android:v0.1.0")
 }
 ```
 
@@ -46,18 +49,44 @@ sonic.listen(keys = issuerKeyRing, domainId = 0x1234).collect { event ->
 }
 ```
 
-### Option 2: Pick only the module you need
+#### Option 2: Pick only the module you need
 
 `sonic-audio`, `sonic-auth`, and `sonic-modem-ggwave` do not depend on each other — each depends only on `sonic-core`:
 
 ```kotlin
 dependencies {
-    implementation("dev.sonicsdk:sonic-core:0.1.0")         // JVM or Android, standalone
-    implementation("dev.sonicsdk:sonic-modem-ggwave:0.1.0") // modem + sonic-core only
-    implementation("dev.sonicsdk:sonic-audio:0.1.0")        // audio + sonic-core only
-    implementation("dev.sonicsdk:sonic-auth:0.1.0")         // auth + replay DB + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-core:v0.1.0")         // JVM or Android, standalone
+    implementation("com.github.aman0-007.sonic-sdk:sonic-modem-ggwave:v0.1.0") // modem + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-audio:v0.1.0")        // audio + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-auth:v0.1.0")         // auth + replay DB + sonic-core only
 }
 ```
+
+### Via GitHub Packages (requires a GitHub token with `read:packages`)
+
+All 5 library modules are also published as `dev.sonicsdk:<module>:<version>` when a `v*` tag is pushed via `.github/workflows/publish.yml`:
+
+```kotlin
+maven {
+    url = uri("https://maven.pkg.github.com/aman0-007/sonic-sdk")
+    credentials {
+        username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+        password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+    }
+}
+```
+
+### Publishing a release on JitPack
+
+1. Push a version tag (or create a GitHub Release):
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+   *(This also triggers `.github/workflows/publish.yml` to publish to GitHub Packages.)*
+2. Open https://jitpack.io, enter `aman0-007/sonic-sdk`, click **Look up**, and click **Get it** next to the tag.
+3. Build configuration lives in `jitpack.yml` (OpenJDK 21, Android SDK 36, NDK `28.2.13676358`, CMake `3.22.1`; excludes `:sonic-demo`).
+4. Optional: add a GitHub webhook to `https://jitpack.io/api/webhooks` (`application/json`) to build snapshots on push.
 
 To test publishing locally from this repo:
 
