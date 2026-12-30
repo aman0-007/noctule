@@ -133,8 +133,8 @@ input[type=range]::-moz-range-thumb { width: 32px; height: 32px; border: 0; bord
 .download { min-height: 64px; padding: 8px 34px; border-radius: 32px; font-size: 21px; }
 .scan { display: flex; align-items: center; gap: 18px; font-weight: 700; }
 .scan img { flex: none; }
-.demo { border-radius: 34px; overflow: hidden; background: var(--butter); }
-.demo .stage { height: 440px; }
+.pair { border-radius: 34px; overflow: hidden; background: var(--butter); }
+.pair .stage { height: 440px; }
 
 .snippets { margin-top: 28px; }
 .pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -154,7 +154,7 @@ footer .stage { height: 340px; }
 @media (max-width: 860px) { .sliders { grid-template-columns: repeat(2, minmax(0, 1fr)); } .steps { grid-template-columns: minmax(0, 1fr); } .tiles { height: auto; max-height: 190px; } }
 @media (max-width: 700px) {
   .scan { display: none; }
-  .demo .stage { height: 360px; }
+  .pair .stage { height: 360px; }
   .brand { font-size: 21px; gap: 6px; } .brand img { width: 36px; height: 36px; }
   header { gap: 0 20px; } header .button { padding: 4px 12px; }
   .app, .facts { grid-template-columns: minmax(0, 1fr); }
