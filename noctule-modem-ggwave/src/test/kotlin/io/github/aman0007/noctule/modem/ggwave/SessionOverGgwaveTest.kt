@@ -9,6 +9,8 @@ import io.github.aman0007.noctule.core.auth.AuthResult
 import io.github.aman0007.noctule.core.auth.FrameAuthenticator
 import io.github.aman0007.noctule.core.modem.ModemProfile
 import io.github.aman0007.noctule.core.session.AckMode
+import io.github.aman0007.noctule.core.session.CallSession
+import io.github.aman0007.noctule.core.session.GateSession
 import io.github.aman0007.noctule.core.session.MessageConfig
 import io.github.aman0007.noctule.core.session.MessageSession
 import io.github.aman0007.noctule.core.session.ResponderConfig
@@ -22,6 +24,9 @@ import io.github.aman0007.noctule.core.wire.AckStatus
 import io.github.aman0007.noctule.core.wire.Frame
 import io.github.aman0007.noctule.core.wire.TokenBody
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -34,6 +39,7 @@ import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 /** The real session state machines talking through real ggwave audio, in virtual time. */
@@ -153,6 +159,45 @@ class SessionOverGgwaveTest {
             assertEquals(starts[0], starts[1])
             assertNotEquals(starts[2], starts[3])
         }
+    }
+
+    @Test
+    fun aGateCallsPhonesOneByOneOverTheRealModem() = runTest {
+        val room = Room(testScheduler)
+        val clock = MonotonicClock { testScheduler.currentTime * 1_000_000 }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val modem = GgwaveModem()
+        val events = mutableListOf<ResponderEvent>()
+        val profiles = ModemProfile.DEFAULT.withSlower
+        val gate = GateSession(
+            modem, Port(room), Sensor, Authenticator, ResponderConfig(7, profiles = profiles), clock = clock,
+            random = Random(1), dispatcher = dispatcher,
+        )
+        val admitting = launch { gate.admit().collect { events += it } }
+        val results = (1..6).map { id ->
+            async {
+                CallSession(modem, Port(room), Authenticator, clock = clock, random = Random(id), dispatcher = dispatcher)
+                    .answer(7, id.toLong()) { TokenBody(1, id.toLong(), id, Random(id).nextBytes(8)).toFrame(7) }
+            }
+        }.awaitAll()
+        admitting.cancelAndJoin()
+        assertTrue(results.all { it == SessionState.Verified }, "$results")
+        assertEquals(6, events.count { it is ResponderEvent.Accepted })
+    }
+
+    @Test
+    fun aLongTextCrossesTheRealModem() = runTest {
+        val room = Room(testScheduler)
+        val clock = MonotonicClock { testScheduler.currentTime * 1_000_000 }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val modem = GgwaveModem()
+        val heard = mutableListOf<String>()
+        val listener = MessageSession(modem, Port(room), Sensor, clock = clock, dispatcher = dispatcher)
+        backgroundScope.launch { listener.messages().collect { heard += it } }
+        val sender = MessageSession(modem, Port(room), Sensor, clock = clock, random = Random(1), dispatcher = dispatcher)
+        val text = "The noctule is one of the largest bats in Europe, and one of the loudest. नमस्ते!"
+        assertEquals(SendResult.Delivered, sender.send(text))
+        assertEquals(listOf(text), heard)
     }
 
     @Test

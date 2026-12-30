@@ -23,6 +23,18 @@ public sealed interface AudioProblem {
     public data object PlaybackStopped : AudioProblem
     public data class MicrophoneUnavailable(val detail: String) : AudioProblem
     public data class SpeakerUnavailable(val detail: String) : AudioProblem
+
+    /** One plain English sentence that tells the user what to do. Match on the type to translate it. */
+    public val advice: String
+        get() = when (this) {
+            MicrophonePermissionMissing -> "Allow the microphone in the app settings."
+            is AudioRouteBlocked -> "Disconnect your ${deviceType.plainName}. The sound must come from the phone's speaker."
+            AudioFocusDenied, AudioFocusLost -> "A call or another app is using the sound. Finish it and try again."
+            SpeakerMuted -> "Turn up the media volume and try again."
+            PlaybackStopped -> "The sound was stopped. Try again."
+            is MicrophoneUnavailable -> "A call or another app is using the microphone. Finish it and try again."
+            is SpeakerUnavailable -> "The speaker did not start. Close other audio apps and try again."
+        }
 }
 
 public class AudioProblemException(

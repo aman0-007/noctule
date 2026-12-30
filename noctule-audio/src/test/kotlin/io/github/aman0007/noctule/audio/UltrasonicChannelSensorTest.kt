@@ -49,6 +49,15 @@ class UltrasonicChannelSensorTest {
     }
 
     @Test
+    fun `two bursts at once still keep the channel busy`() {
+        for ((name, gain) in mapOf("equal" to 0.05f, "weaker" to 0.02f)) {
+            val first = burst(gain = 0.05f)
+            val room = quietRoom(5.0).mix(first, at = 1.0).mix(burst(gain = gain), at = 1.03)
+            assertBurstVisible(sense(room), 1.0, first, name)
+        }
+    }
+
+    @Test
     fun `burst already under way when listening starts is busy at once`() {
         val pcm = quietRoom(3.0).mix(burst(gain = 0.05f), at = 0.0)
         val states = sense(pcm.copyOfRange(24_000, pcm.size))

@@ -96,7 +96,7 @@ class AuthenticatedSessionTest {
         w.startGate()
         val token = w.rider.newToken()
         w.sender().send(token)
-        delay(20.seconds) // The default duplicate window. The token itself is still valid.
+        delay(60.seconds) // The default duplicate window. The token itself is still valid.
         assertEquals(rejected(AckStatus.ALREADY_REDEEMED), w.sender().send(token))
         assertEquals(
             listOf(ResponderEvent.Accepted(token), ResponderEvent.Rejected(token, AckStatus.ALREADY_REDEEMED)), w.events,
@@ -150,7 +150,8 @@ class AuthenticatedSessionTest {
         w.air.channel = { index, pcm -> pcm.takeUnless { index == 1 || index == 3 } } // Loses two ACKs.
         w.air.noiseMs += listOf(3_700L..7_700L, 11_500L..15_500L)
         w.startGate(policy)
-        assertEquals(SessionState.Verified, w.sender().send(w.rider.newToken()))
+        val patient = AckMode.AcousticOffline(tryFor = 30.seconds)
+        assertEquals(SessionState.Verified, w.sender().send(w.rider.newToken(), patient))
         assertEquals(1, w.events.count { it is ResponderEvent.Accepted })
         assertEquals(1, w.store.attempts)
         assertEquals(6, w.air.bursts.size)
@@ -166,7 +167,7 @@ class AuthenticatedSessionTest {
         assertEquals(listOf(ResponderEvent.Accepted(token), ResponderEvent.DuplicateSuppressed(token)), w.events)
         assertEquals(1, w.store.attempts)
 
-        // All well inside the 20 s window.
+        // All well inside the 60 s window.
         val again = w.rider.newToken()
         assertEquals(rejected(AckStatus.ALREADY_REDEEMED), w.sender().send(again))
         val friend = TokenSigner(w.issuer.derive(TokenPurpose.TICKET, 42), w.clock)

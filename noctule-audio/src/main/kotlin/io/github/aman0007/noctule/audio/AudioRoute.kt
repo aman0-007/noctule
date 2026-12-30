@@ -16,6 +16,14 @@ public enum class OutputDeviceType(internal val isHeadset: Boolean) {
     OTHER(false),
     ;
 
+    internal val plainName: String
+        get() = when (this) {
+            WIRED_HEADPHONES, WIRED_HEADSET, USB_HEADSET -> "headphones"
+            BLUETOOTH_A2DP, BLUETOOTH_SCO, BLE_AUDIO -> "Bluetooth audio"
+            HEARING_AID -> "hearing aid audio"
+            BUILTIN_SPEAKER, OTHER -> "external speaker"
+        }
+
     internal companion object {
         fun of(androidType: Int): OutputDeviceType = when (androidType) {
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE -> BUILTIN_SPEAKER

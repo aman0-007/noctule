@@ -24,22 +24,25 @@ import io.github.aman0007.noctule.core.audio.PcmPort
 import io.github.aman0007.noctule.core.modem.AcousticModem
 import io.github.aman0007.noctule.core.modem.ModemProfile
 import io.github.aman0007.noctule.core.session.AckMode
+import io.github.aman0007.noctule.core.session.CallSession
 import io.github.aman0007.noctule.core.session.ChallengeEvent
 import io.github.aman0007.noctule.core.session.ChallengeOutcome
 import io.github.aman0007.noctule.core.session.ChallengeResponderConfig
 import io.github.aman0007.noctule.core.session.ChallengeResponderSession
 import io.github.aman0007.noctule.core.session.ChallengeSenderConfig
 import io.github.aman0007.noctule.core.session.ChallengeSenderSession
+import io.github.aman0007.noctule.core.session.GateSession
 import io.github.aman0007.noctule.core.session.MessageConfig
 import io.github.aman0007.noctule.core.session.MessageSession
 import io.github.aman0007.noctule.core.session.ResponderConfig
 import io.github.aman0007.noctule.core.session.ResponderEvent
 import io.github.aman0007.noctule.core.session.ResponderSession
+import io.github.aman0007.noctule.core.session.RollCallEvent
+import io.github.aman0007.noctule.core.session.SendProgress
 import io.github.aman0007.noctule.core.session.SendResult
 import io.github.aman0007.noctule.core.session.SenderSession
 import io.github.aman0007.noctule.core.session.SessionConfig
 import io.github.aman0007.noctule.core.session.SessionState
-import io.github.aman0007.noctule.core.wire.TextBody
 import io.github.aman0007.noctule.modem.ggwave.GgwaveModem
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
@@ -47,10 +50,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /** Configuration for [NoctuleClient]. */
 public data class NoctuleConfig(
@@ -83,7 +89,7 @@ private class OwnedComponents(context: Context, config: NoctuleConfig) {
  */
 public class NoctuleClient internal constructor(
     private val modem: AcousticModem,
-    private val port: PcmPort,
+    audioPort: PcmPort,
     private val replayStore: ReplayStore,
     public val diagnostics: StateFlow<AudioDiagnostics>,
     public val channel: StateFlow<ChannelState?>,
@@ -93,8 +99,21 @@ public class NoctuleClient internal constructor(
     private val closeOwnedResources: () -> Unit,
     private val clock: MonotonicClock = MonotonicClock.SYSTEM,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    messageConfig: MessageConfig = MessageConfig(),
+    private val messageConfig: MessageConfig = MessageConfig(),
 ) : AutoCloseable {
+
+    private val listening = Listening(audioPort, preflightCheck)
+    private val port = listening.port
+
+    /**
+     * Why listening is on hold, or null while it works. A phone call or another app can take the
+     * microphone away; listening then continues by itself afterwards. Show [AudioProblem.advice].
+     */
+    public val listeningInterruption: Flow<AudioProblem?> =
+        combine(listening.interruption, diagnostics) { problem, audio ->
+            // Android 10 and later deliver silence instead of an error.
+            problem ?: AudioProblem.MicrophoneUnavailable("Silenced by Android").takeIf { audio.microphoneSilenced == true }
+        }.distinctUntilChanged()
 
     // One session for both directions, so that it can pause listening while it sends.
     private val texts by lazy {
@@ -110,7 +129,7 @@ public class NoctuleClient internal constructor(
 
     private constructor(owned: OwnedComponents, messageConfig: MessageConfig) : this(
         modem = owned.modem,
-        port = owned.port,
+        audioPort = owned.port,
         replayStore = owned.replayStore,
         diagnostics = owned.port.diagnostics,
         channel = owned.port.channel,
@@ -129,34 +148,39 @@ public class NoctuleClient internal constructor(
     public fun preflight(): AudioProblem? = preflightCheck()
 
     /**
-     * Plays a short text for nearby phones that collect [messages], repeating it until one replies or
-     * [tryFor] is over.
-     * Works while this phone is collecting [messages] too.
+     * Plays a text for nearby phones that collect [messages], repeating it until one replies or [tryFor]
+     * is over. Repeats get louder and, if that does not help, slower. Works while this phone is
+     * collecting [messages] too.
      *
      * Texts are not encrypted or signed: anyone nearby can read or send them. For tickets, payments or
      * attendance use [sendToken].
      *
-     * @param text up to [MAX_TEXT_BYTES] bytes of UTF-8: 36 plain English letters, or about 12 Hindi ones
+     * @param text up to [MAX_TEXT_BYTES] bytes of UTF-8: 280 plain English letters, or about 90 Hindi ones.
+     *   Texts over 36 bytes go out in parts and take about 4 seconds for each 35 bytes.
      * @param waitForReply pass false when many phones listen, because their replies would drown each
      *   other out. The text is then played once and the result is [SendResult.Sent].
-     * @param tryFor how long to keep trying. Null uses [MessageConfig.tryFor], 20 seconds by default.
+     * @param tryFor how long to keep trying, for each part. Null uses [MessageConfig.tryFor], 20 seconds by
+     *   default.
+     * @param onProgress for example to show "Trying again (2)". Called on a background thread.
      * @throws IllegalArgumentException if [text] is empty or too long
      */
     public suspend fun send(
         text: String,
         waitForReply: Boolean = true,
         tryFor: Duration? = null,
-    ): SendResult = if (tryFor == null) texts.send(text, waitForReply) else texts.send(text, waitForReply, tryFor)
+        onProgress: (SendProgress) -> Unit = {},
+    ): SendResult = texts.send(text, waitForReply, tryFor ?: messageConfig.tryFor, onProgress)
 
     /**
      * Texts heard from nearby phones, each delivered once. Replies to the senders by itself. The
      * microphone stays open until collection is cancelled. Only one collection at a time, and not
-     * together with [listen] or [listenForChallenges].
+     * together with [listen], [listenForChallenges], [rollCall] or [admitCrowd].
      */
-    public fun messages(): Flow<String> = texts.messages()
+    public fun messages(): Flow<String> = listening.resuming(texts.messages())
 
     /**
-     * Sends one signed token over near-ultrasonic sound and waits for a signed acoustic ACK.
+     * Sends one signed token over near-ultrasonic sound and waits for a signed acoustic ACK, repeating
+     * it for up to 20 seconds. Change that with [AckMode.AcousticOffline.tryFor].
      *
      * @param onState Optional callback receiving state updates while sending.
      */
@@ -242,32 +266,22 @@ public class NoctuleClient internal constructor(
         purpose: TokenPurpose = TokenPurpose.TICKET,
         policy: RedemptionPolicy = RedemptionPolicy.SingleUse,
         acknowledge: Boolean = true,
-        profiles: Set<ModemProfile> = setOf(ModemProfile.DEFAULT),
+        profiles: Set<ModemProfile> = ModemProfile.DEFAULT.withSlower,
         verifierConfig: VerifierConfig = VerifierConfig(redemptionPolicy = policy),
-    ): Flow<ResponderEvent> = flow {
-        val verifier = TokenVerifier(
-            keys = keys,
-            store = replayStore,
-            purpose = purpose,
-            config = verifierConfig,
+    ): Flow<ResponderEvent> = withVerifier(keys, purpose, verifierConfig) { verifier ->
+        val session = ResponderSession(
+            modem = modem,
+            port = port,
+            authenticator = verifier,
+            config = ResponderConfig(
+                domainId = domainId,
+                acknowledge = acknowledge,
+                profiles = profiles,
+            ),
+            clock = clock,
+            dispatcher = dispatcher,
         )
-        try {
-            val session = ResponderSession(
-                modem = modem,
-                port = port,
-                authenticator = verifier,
-                config = ResponderConfig(
-                    domainId = domainId,
-                    acknowledge = acknowledge,
-                    profiles = profiles,
-                ),
-                clock = clock,
-                dispatcher = dispatcher,
-            )
-            emitAll(session.listen())
-        } finally {
-            verifier.close()
-        }
+        listening.resuming(session.listen())
     }
 
     /**
@@ -284,31 +298,91 @@ public class NoctuleClient internal constructor(
         profiles: Set<ModemProfile> = setOf(ModemProfile.DEFAULT),
         challengeProfile: ModemProfile = profiles.firstOrNull() ?: ModemProfile.DEFAULT,
         verifierConfig: VerifierConfig = VerifierConfig(redemptionPolicy = policy),
-    ): Flow<ChallengeEvent> = flow {
-        val verifier = TokenVerifier(
-            keys = keys,
-            store = replayStore,
-            purpose = purpose,
-            config = verifierConfig,
+    ): Flow<ChallengeEvent> = withVerifier(keys, purpose, verifierConfig) { verifier ->
+        val session = ChallengeResponderSession(
+            modem = modem,
+            port = port,
+            sensor = sensorFactory(challengeProfile),
+            authenticator = verifier,
+            config = ChallengeResponderConfig(
+                domainId = domainId,
+                acknowledge = acknowledge,
+                profiles = profiles,
+                challengeProfile = challengeProfile,
+            ),
+            clock = clock,
+            dispatcher = dispatcher,
         )
-        try {
-            val session = ChallengeResponderSession(
-                modem = modem,
-                port = port,
-                sensor = sensorFactory(challengeProfile),
-                authenticator = verifier,
-                config = ChallengeResponderConfig(
-                    domainId = domainId,
-                    acknowledge = acknowledge,
-                    profiles = profiles,
-                    challengeProfile = challengeProfile,
-                ),
-                clock = clock,
-                dispatcher = dispatcher,
-            )
-            emitAll(session.listen(triggers))
-        } finally {
-            verifier.close()
+        listening.resuming(session.listen(triggers))
+    }
+
+    /**
+     * Calls the holders of [subjectIds] one by one and lists who answered and who is missing, for
+     * example to take attendance. Their phones must be in [waitForCall]. Takes about 3.5 seconds for
+     * each phone that is present, and calls the others up to [rounds] times.
+     */
+    public fun rollCall(
+        keys: KeySource,
+        domainId: Int,
+        subjectIds: Collection<Long>,
+        rounds: Int = 3,
+        purpose: TokenPurpose = TokenPurpose.TICKET,
+        policy: RedemptionPolicy = RedemptionPolicy.SingleUse,
+        profile: ModemProfile = ModemProfile.DEFAULT,
+        verifierConfig: VerifierConfig = VerifierConfig(redemptionPolicy = policy),
+    ): Flow<RollCallEvent> = withVerifier(keys, purpose, verifierConfig) { verifier ->
+        gate(verifier, domainId, profile).rollCall(subjectIds, rounds)
+    }
+
+    /**
+     * Like [listen], but for a crowd: asks who is waiting and calls those phones one by one, so that they
+     * do not talk over each other. Their phones must be in [waitForCall]. Runs until cancelled.
+     */
+    public fun admitCrowd(
+        keys: KeySource,
+        domainId: Int,
+        purpose: TokenPurpose = TokenPurpose.TICKET,
+        policy: RedemptionPolicy = RedemptionPolicy.SingleUse,
+        profile: ModemProfile = ModemProfile.DEFAULT,
+        verifierConfig: VerifierConfig = VerifierConfig(redemptionPolicy = policy),
+    ): Flow<ResponderEvent> = withVerifier(keys, purpose, verifierConfig) { verifier ->
+        listening.resuming(gate(verifier, domainId, profile).admit())
+    }
+
+    /**
+     * Stays silent until a [rollCall] or [admitCrowd] calls this phone, then sends a signed token and
+     * waits for the decision. Fails with `AckTimeout(0)` if nobody called within [waitFor].
+     */
+    public suspend fun waitForCall(
+        key: TokenKey,
+        waitFor: Duration = 2.minutes,
+        profile: ModemProfile = ModemProfile.DEFAULT,
+        onState: (SessionState) -> Unit = {},
+    ): SessionState.Terminal {
+        val signer = TokenSigner(key)
+        val session = CallSession(modem, port, signer, clock = clock, dispatcher = dispatcher)
+        return session.answer(key.domainId, key.subjectId, waitFor, profile, onState, signer::newToken)
+    }
+
+    private fun gate(verifier: TokenVerifier, domainId: Int, profile: ModemProfile) = GateSession(
+        modem = modem,
+        port = port,
+        sensor = sensorFactory(profile),
+        authenticator = verifier,
+        config = ResponderConfig(domainId = domainId, profiles = profile.withSlower),
+        clock = clock,
+        dispatcher = dispatcher,
+    )
+
+    /** Closes the verifier when collection of the flow ends. */
+    private fun <T> withVerifier(
+        keys: KeySource,
+        purpose: TokenPurpose,
+        config: VerifierConfig,
+        events: (TokenVerifier) -> Flow<T>,
+    ): Flow<T> = flow {
+        TokenVerifier(keys = keys, store = replayStore, purpose = purpose, config = config).use { verifier ->
+            emitAll(events(verifier))
         }
     }
 
@@ -321,6 +395,6 @@ public class NoctuleClient internal constructor(
 
     public companion object {
         /** The longest text [send] accepts, in bytes of UTF-8. */
-        public const val MAX_TEXT_BYTES: Int = TextBody.MAX_TEXT_BYTES
+        public const val MAX_TEXT_BYTES: Int = MessageSession.MAX_TEXT_BYTES
     }
 }

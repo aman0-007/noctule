@@ -2,32 +2,45 @@ package io.github.aman0007.noctule.android
 
 import io.github.aman0007.noctule.audio.AudioDiagnostics
 import io.github.aman0007.noctule.audio.AudioProblem
+import io.github.aman0007.noctule.audio.AudioProblemException
 import io.github.aman0007.noctule.audio.OutputDeviceType
+import io.github.aman0007.noctule.audio.audioProblem
 import io.github.aman0007.noctule.auth.InMemoryReplayStore
 import io.github.aman0007.noctule.auth.IssuerKey
 import io.github.aman0007.noctule.auth.IssuerKeyRing
 import io.github.aman0007.noctule.auth.RedemptionPolicy
 import io.github.aman0007.noctule.auth.TokenPurpose
 import io.github.aman0007.noctule.core.audio.ChannelState
+import io.github.aman0007.noctule.core.audio.NoctuleAudioException
+import io.github.aman0007.noctule.core.audio.PcmChunk
+import io.github.aman0007.noctule.core.audio.PcmPort
 import io.github.aman0007.noctule.core.fakes.FakeAir
 import io.github.aman0007.noctule.core.fakes.FakeModem
+import io.github.aman0007.noctule.core.fakes.FakePort
 import io.github.aman0007.noctule.core.session.ChallengeEvent
 import io.github.aman0007.noctule.core.session.ChallengeOutcome
 import io.github.aman0007.noctule.core.session.ResponderEvent
+import io.github.aman0007.noctule.core.session.RollCallEvent
 import io.github.aman0007.noctule.core.session.SendResult
 import io.github.aman0007.noctule.core.session.SessionState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -41,9 +54,10 @@ class NoctuleClientTest {
         dispatcher: CoroutineDispatcher,
         preflight: () -> AudioProblem? = { null },
         onClose: () -> Unit = {},
+        port: PcmPort = air.port(),
     ): NoctuleClient = NoctuleClient(
         modem = FakeModem(),
-        port = air.port(),
+        audioPort = port,
         replayStore = InMemoryReplayStore(),
         diagnostics = MutableStateFlow(AudioDiagnostics()),
         channel = MutableStateFlow<ChannelState?>(null),
@@ -144,6 +158,73 @@ class NoctuleClientTest {
         jobs.forEach { it.cancelAndJoin() }
 
         assertEquals(listOf(listOf("Hi!"), listOf("Hello")), heard)
+    }
+
+    /** The microphone is lost to another app during [lost], in milliseconds. */
+    private class InterruptedPort(private val air: FakeAir, val real: FakePort, private val lost: LongRange) :
+        PcmPort by real {
+        override val input: Flow<PcmChunk> = real.input.onEach {
+            if (air.now in lost) throw AudioProblemException(AudioProblem.MicrophoneUnavailable("in a call"))
+        }
+    }
+
+    @Test
+    fun `listening waits for a phone call to end and then goes on`() = runTest {
+        val air = FakeAir(testScheduler)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val listener = testClient(air, dispatcher, port = InterruptedPort(air, air.port(), 5_000L..30_000L))
+        val heard = mutableListOf<String>()
+        val interruptions = mutableListOf<AudioProblem?>()
+        val jobs = listOf(
+            launch(dispatcher) { listener.messages().collect { heard += it } },
+            launch(dispatcher) { listener.listeningInterruption.collect { interruptions += it } },
+        )
+        delay(10_000)
+        assertIs<AudioProblem.MicrophoneUnavailable>(interruptions.last())
+        delay(25_000)
+        assertNull(interruptions.last())
+        val port = air.port()
+        assertEquals(SendResult.Delivered, testClient(air, dispatcher, port = port).send("welcome back"))
+        assertEquals(listOf("welcome back"), heard)
+        assertEquals(listOf(0.5f), port.volumes)
+        assertEquals(3, interruptions.size)
+        jobs.forEach { it.cancelAndJoin() }
+    }
+
+    @Test
+    fun `a missing permission still fails at once`() = runTest {
+        val air = FakeAir(testScheduler)
+        val port = object : PcmPort by air.port() {
+            override val input: Flow<PcmChunk> = flow { throw AudioProblemException(AudioProblem.MicrophonePermissionMissing) }
+        }
+        val client = testClient(air, StandardTestDispatcher(testScheduler), port = port)
+        val failure = assertFailsWith<NoctuleAudioException> { client.messages().collect {} }
+        assertEquals(AudioProblem.MicrophonePermissionMissing, failure.audioProblem)
+    }
+
+    @Test
+    fun `roll call and crowd admission reach phones that wait to be called`() = runTest {
+        val air = FakeAir(testScheduler)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val gate = testClient(air, dispatcher)
+        val ring = IssuerKeyRing(listOf(IssuerKey(domainId, secret, 0L, Long.MAX_VALUE)))
+        val issuer = IssuerKey(domainId, secret, 0L, Long.MAX_VALUE)
+        fun waiting(id: Long) = async(dispatcher) {
+            testClient(air, dispatcher).waitForCall(issuer.derive(TokenPurpose.TICKET, id))
+        }
+
+        val present = listOf(waiting(1), waiting(2))
+        delay(50)
+        val roll = gate.rollCall(ring, domainId, listOf(1, 2, 3), rounds = 1).toList()
+        assertEquals(listOf(1L, 2L), roll.filterIsInstance<RollCallEvent.Answered>().map { it.subjectId })
+        assertEquals(listOf(3L), roll.filterIsInstance<RollCallEvent.Missing>().map { it.subjectId })
+        assertTrue(present.awaitAll().all { it == SessionState.Verified })
+
+        val events = mutableListOf<ResponderEvent>()
+        val admitting = launch(dispatcher) { gate.admitCrowd(ring, domainId).collect(events::add) }
+        assertTrue((4L..6L).map(::waiting).awaitAll().all { it == SessionState.Verified })
+        admitting.cancelAndJoin()
+        assertEquals(3, events.count { it is ResponderEvent.Accepted })
     }
 
     @Test

@@ -47,13 +47,22 @@ internal class Spectrum {
         return sum * scale
     }
 
-    /** Share of the energy in [bins] that sits in the loudest bin and its two neighbours, from 0 to 1. */
-    fun peakShare(bins: IntRange): Double {
+    /**
+     * Shares of the energy in [bins], from 0 to 1, that sit in the loudest tone and in the next loudest.
+     * A tone fills one bin and its two neighbours.
+     */
+    fun toneShares(bins: IntRange): Pair<Double, Double> {
         val total = power(bins)
-        if (total <= 0.0) return 0.0
-        val peak = bins.maxBy { re[it] * re[it] + im[it] * im[it] }
-        return power(maxOf(bins.first, peak - 1)..minOf(bins.last, peak + 1)) / total
+        if (total <= 0.0) return 0.0 to 0.0
+        val first = toneAt(loudest(bins) { true }, bins)
+        val second = toneAt(loudest(bins) { it !in first }, bins)
+        return power(first) / total to second.filter { it !in first }.sumOf { power(it..it) } / total
     }
+
+    private inline fun loudest(bins: IntRange, allowed: (Int) -> Boolean) =
+        bins.filter(allowed).maxBy { re[it] * re[it] + im[it] * im[it] }
+
+    private fun toneAt(bin: Int, bins: IntRange) = maxOf(bins.first, bin - 1)..minOf(bins.last, bin + 1)
 
     companion object {
         const val SIZE = 1024

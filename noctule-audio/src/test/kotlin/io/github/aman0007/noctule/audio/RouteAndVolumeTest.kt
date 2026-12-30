@@ -16,6 +16,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RouteAndVolumeTest {
+    @Test
+    fun `advice names the device to disconnect`() {
+        fun advice(type: OutputDeviceType) = AudioProblem.AudioRouteBlocked(type).advice
+        assertTrue("headphones" in advice(OutputDeviceType.WIRED_HEADSET))
+        assertTrue("Bluetooth" in advice(OutputDeviceType.BLUETOOTH_A2DP))
+    }
+
     private val block = RoutePolicy.BlockOnHeadset
     private val force = RoutePolicy.ForceSpeaker
 

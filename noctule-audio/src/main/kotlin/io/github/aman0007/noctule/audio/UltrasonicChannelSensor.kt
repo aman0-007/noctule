@@ -125,15 +125,21 @@ public class UltrasonicChannelSensor(private val config: SensorConfig = SensorCo
     }
 
     /**
-     * True if two thirds of the groups hold one clean tone each, of roughly similar strength. Not all of
+     * True if two thirds of the groups hold a clean tone each, of roughly similar strength. Not all of
      * them, because fading can hide some, and narrowband plays its two in turns.
      */
     private fun looksLikeModem(): Boolean {
         val strongest = toneGroups.maxOfOrNull { spectrum.power(it) } ?: return true
         val tones = toneGroups.count {
-            spectrum.power(it) >= strongest * WEAKEST_TONE && spectrum.peakShare(it) >= TONE_SHARE
+            spectrum.power(it) >= strongest * WEAKEST_TONE && hasCleanTone(it)
         }
         return tones >= maxOf(1, toneGroups.size * 2 / 3)
+    }
+
+    /** One tone, or two while two phones talk at once. */
+    private fun hasCleanTone(group: IntRange): Boolean {
+        val (first, second) = spectrum.toneShares(group)
+        return first >= TONE_SHARE || first + second >= TWO_TONE_SHARE
     }
 
     private fun remember(ratio: Double) {
@@ -178,6 +184,8 @@ public class UltrasonicChannelSensor(private val config: SensorConfig = SensorCo
         const val TINY = 1e-14
         const val TONE_BINS = 16
         const val TONE_SHARE = 0.6
+
+        const val TWO_TONE_SHARE = 0.9
 
         /** 25 dB below the strongest. A loud ring leaks into other groups, but more weakly than that. */
         const val WEAKEST_TONE = 0.003
