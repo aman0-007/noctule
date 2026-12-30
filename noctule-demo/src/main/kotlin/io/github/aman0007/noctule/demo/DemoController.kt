@@ -171,7 +171,6 @@ internal class DemoController(
                                 onState("FAILED: $text")
                                 onLog("FAILED: $text")
                             }
-                            else -> onState(result.toString())
                         }
                     }
                 }
