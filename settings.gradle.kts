@@ -20,6 +20,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "sonic-sdk"
+rootProject.name = "noctule"
 
-include(":sonic-core", ":sonic-modem-ggwave", ":sonic-audio", ":sonic-auth", ":sonic-android", ":sonic-demo", ":sonic-eeko")
+include(":noctule-core", ":noctule-modem-ggwave", ":noctule-audio", ":noctule-auth", ":noctule-android", ":noctule-demo", ":noctule-eeko")

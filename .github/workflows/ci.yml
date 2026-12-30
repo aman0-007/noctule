@@ -27,15 +27,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Check sonic-core
-        run: ./gradlew :sonic-core:check --stacktrace
+      - name: Check noctule-core
+        run: ./gradlew :noctule-core:check --stacktrace
 
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: core-test-reports
-          path: sonic-core/build/reports/tests/
+          path: noctule-core/build/reports/tests/
 
   android-and-native:
     name: Android, Native & Sanitizers
@@ -63,28 +63,28 @@ jobs:
       - name: Run unit tests, sanitizers, lint, androidTest build, and release build
         run: |
           ./gradlew \
-            :sonic-auth:testDebugUnitTest \
-            :sonic-audio:testDebugUnitTest \
-            :sonic-modem-ggwave:testDebugUnitTest \
-            :sonic-android:testDebugUnitTest \
-            :sonic-modem-ggwave:nativeTestMemory \
-            :sonic-modem-ggwave:nativeTestThread \
-            :sonic-auth:lintDebug \
-            :sonic-audio:lintDebug \
-            :sonic-modem-ggwave:lintDebug \
-            :sonic-android:lintDebug \
-            :sonic-auth:assembleDebugAndroidTest \
-            :sonic-audio:assembleDebugAndroidTest \
-            :sonic-modem-ggwave:assembleDebugAndroidTest \
-            :sonic-auth:assembleRelease \
-            :sonic-audio:assembleRelease \
-            :sonic-modem-ggwave:assembleRelease \
-            :sonic-android:assembleRelease \
-            :sonic-core:publishToMavenLocal \
-            :sonic-audio:publishToMavenLocal \
-            :sonic-auth:publishToMavenLocal \
-            :sonic-modem-ggwave:publishToMavenLocal \
-            :sonic-android:publishToMavenLocal \
+            :noctule-auth:testDebugUnitTest \
+            :noctule-audio:testDebugUnitTest \
+            :noctule-modem-ggwave:testDebugUnitTest \
+            :noctule-android:testDebugUnitTest \
+            :noctule-modem-ggwave:nativeTestMemory \
+            :noctule-modem-ggwave:nativeTestThread \
+            :noctule-auth:lintDebug \
+            :noctule-audio:lintDebug \
+            :noctule-modem-ggwave:lintDebug \
+            :noctule-android:lintDebug \
+            :noctule-auth:assembleDebugAndroidTest \
+            :noctule-audio:assembleDebugAndroidTest \
+            :noctule-modem-ggwave:assembleDebugAndroidTest \
+            :noctule-auth:assembleRelease \
+            :noctule-audio:assembleRelease \
+            :noctule-modem-ggwave:assembleRelease \
+            :noctule-android:assembleRelease \
+            :noctule-core:publishToMavenLocal \
+            :noctule-audio:publishToMavenLocal \
+            :noctule-auth:publishToMavenLocal \
+            :noctule-modem-ggwave:publishToMavenLocal \
+            :noctule-android:publishToMavenLocal \
             --stacktrace
 
       - name: Upload reports on failure

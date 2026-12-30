@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "sonic-eeko/**"
+      - "noctule-eeko/**"
       - "gradle/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -12,7 +12,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "sonic-eeko/**"
+      - "noctule-eeko/**"
       - "gradle/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Build sonic-eeko APK
+    name: Build noctule-eeko APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,8 +52,8 @@ jobs:
       # JitPack builds a commit the first time someone asks for it, which outlasts Gradle's timeout.
       - name: Wait for JitPack to build the SDK
         run: |
-          version=$(grep -oP 'sonic-android:\K[0-9a-zA-Z.-]+' sonic-eeko/build.gradle.kts)
-          pom="https://jitpack.io/com/github/aman0-007/sonic-sdk/sonic-android/$version/sonic-android-$version.pom"
+          version=$(grep -oP 'noctule-android:\K[0-9a-zA-Z.-]+' noctule-eeko/build.gradle.kts)
+          pom="https://jitpack.io/com/github/aman0-007/sonic-sdk/noctule-android/$version/noctule-android-$version.pom"
           for attempt in $(seq 40); do
             if curl -sfL --max-time 60 -o /dev/null "$pom"; then exit 0; fi
             sleep 20
@@ -64,32 +64,32 @@ jobs:
       - name: Test, lint and build debug & release APKs
         run: |
           ./gradlew \
-            :sonic-eeko:testDebugUnitTest \
-            :sonic-eeko:lintDebug \
-            :sonic-eeko:assembleDebugAndroidTest \
-            :sonic-eeko:assembleDebug \
-            :sonic-eeko:assembleRelease \
+            :noctule-eeko:testDebugUnitTest \
+            :noctule-eeko:lintDebug \
+            :noctule-eeko:assembleDebugAndroidTest \
+            :noctule-eeko:assembleDebug \
+            :noctule-eeko:assembleRelease \
             --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: sonic-eeko-debug-apk
-          path: sonic-eeko/build/outputs/apk/debug/*.apk
+          name: noctule-eeko-debug-apk
+          path: noctule-eeko/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: sonic-eeko-release-apk
-          path: sonic-eeko/build/outputs/apk/release/*.apk
+          name: noctule-eeko-release-apk
+          path: noctule-eeko/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Upload lint reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: sonic-eeko-lint-reports
+          name: noctule-eeko-lint-reports
           path: |
-            sonic-eeko/build/reports/lint-results-*.html
-            sonic-eeko/build/reports/lint-results-*.txt
+            noctule-eeko/build/reports/lint-results-*.html
+            noctule-eeko/build/reports/lint-results-*.txt

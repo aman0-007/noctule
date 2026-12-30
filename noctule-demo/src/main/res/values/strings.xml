@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">Noctule Demo</string>
+    <string name="app_title">Noctule Demo</string>
+    <string name="app_subtitle">Offline near-ultrasonic test tool • Uses hardcoded DEMO key</string>
+    <string name="grant_mic_permission">Grant Microphone Permission</string>
+    <string name="role_sender">Sender</string>
+    <string name="role_validator">Validator</string>
+    <string name="label_flow">Flow</string>
+    <string name="label_profile">Profile</string>
+    <string name="label_policy">Policy</string>
+    <string name="label_ticket_id">Ticket ID</string>
+    <string name="default_ticket_id">42</string>
+    <string name="btn_start_listening">Start Listening</string>
+    <string name="btn_wait_respond">Wait &amp; Respond</string>
+    <string name="btn_send_broadcast">Send Broadcast</string>
+    <string name="btn_send_token">Send Token</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_issue_challenge">Issue Challenge</string>
+    <string name="btn_clear_replay_db">Clear Replay DB</string>
+    <string name="status_idle">Idle</string>
+    <string name="headset_checking">Headset: checking…</string>
+    <string name="headset_none">Headset: none</string>
+    <string name="headset_blocked">Headset: %1$s (speaker blocked)</string>
+    <string name="telemetry_placeholder">Mic: - | TS: - | Silenced: -</string>
+    <string name="label_event_log">Event Log</string>
+</resources>

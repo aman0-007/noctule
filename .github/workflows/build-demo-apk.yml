@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "sonic-demo/**"
+      - "noctule-demo/**"
       - "gradle/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -12,7 +12,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "sonic-demo/**"
+      - "noctule-demo/**"
       - "gradle/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Build sonic-demo APK
+    name: Build noctule-demo APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,30 +51,30 @@ jobs:
       - name: Lint and build debug & release APKs
         run: |
           ./gradlew \
-            :sonic-demo:lintDebug \
-            :sonic-demo:assembleDebug \
-            :sonic-demo:assembleRelease \
+            :noctule-demo:lintDebug \
+            :noctule-demo:assembleDebug \
+            :noctule-demo:assembleRelease \
             --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: sonic-demo-debug-apk
-          path: sonic-demo/build/outputs/apk/debug/*.apk
+          name: noctule-demo-debug-apk
+          path: noctule-demo/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: sonic-demo-release-apk
-          path: sonic-demo/build/outputs/apk/release/*.apk
+          name: noctule-demo-release-apk
+          path: noctule-demo/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Upload lint reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: sonic-demo-lint-reports
+          name: noctule-demo-lint-reports
           path: |
-            sonic-demo/build/reports/lint-results-*.html
-            sonic-demo/build/reports/lint-results-*.txt
+            noctule-demo/build/reports/lint-results-*.html
+            noctule-demo/build/reports/lint-results-*.txt

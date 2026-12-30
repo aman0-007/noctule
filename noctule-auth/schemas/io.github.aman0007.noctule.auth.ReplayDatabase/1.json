@@ -1,0 +1,84 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "1f2400789d1946be4567487656637679",
+    "entities": [
+      {
+        "tableName": "redemptions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`domainId` INTEGER NOT NULL, `subjectId` INTEGER NOT NULL, `nonce` INTEGER NOT NULL, `redeemedAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `synced` INTEGER NOT NULL, PRIMARY KEY(`domainId`, `subjectId`, `nonce`))",
+        "fields": [
+          {
+            "fieldPath": "domainId",
+            "columnName": "domainId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subjectId",
+            "columnName": "subjectId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nonce",
+            "columnName": "nonce",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "redeemedAt",
+            "columnName": "redeemedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expiresAt",
+            "columnName": "expiresAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "synced",
+            "columnName": "synced",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "domainId",
+            "subjectId",
+            "nonce"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_redemptions_synced_redeemedAt",
+            "unique": false,
+            "columnNames": [
+              "synced",
+              "redeemedAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_redemptions_synced_redeemedAt` ON `${TABLE_NAME}` (`synced`, `redeemedAt`)"
+          },
+          {
+            "name": "index_redemptions_expiresAt",
+            "unique": false,
+            "columnNames": [
+              "expiresAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_redemptions_expiresAt` ON `${TABLE_NAME}` (`expiresAt`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1f2400789d1946be4567487656637679')"
+    ]
+  }
+}

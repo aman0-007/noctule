@@ -1,6 +1,6 @@
 # Wire format v1
 
-All integers are big-endian. `sonic-core` implements this layout and `sonic-auth` the
+All integers are big-endian. `noctule-core` implements this layout and `noctule-auth` the
 MACs.
 
 | Offset | Field | Notes |
@@ -140,7 +140,7 @@ Both ends must use the same values (`LinkTiming`). Backoff is tuned separately i
 `selfEchoTail (120 ms) <= ackTurnaround (200 ms) < idleGuard (300 ms)`
 
 `ackTurnaround` runs from when the modem delivers a token, so a modem must not deliver a payload before
-its burst has ended. Raw `ggwave` does, by up to 94 ms; `sonic-modem-ggwave` corrects for it.
+its burst has ended. Raw `ggwave` does, by up to 94 ms; `noctule-modem-ggwave` corrects for it.
 
 The second rule stops a waiting sender from mistaking the gap between a token and its ACK for a free channel.
 

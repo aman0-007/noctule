@@ -1,6 +1,6 @@
 # Third-party notices
 
-`sonic-modem-ggwave` compiles these into its native library.
+`noctule-modem-ggwave` compiles these into its native library.
 
 ## ggwave v0.4.3
 

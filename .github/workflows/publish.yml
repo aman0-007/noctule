@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to publish (defaults to SONIC_VERSION in gradle.properties)"
+        description: "Version to publish (defaults to NOCTULE_VERSION in gradle.properties)"
         required: false
         type: string
 
@@ -47,7 +47,7 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             echo "value=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
           else
-            DEFAULT_VERSION="$(grep '^SONIC_VERSION=' gradle.properties | cut -d= -f2)"
+            DEFAULT_VERSION="$(grep '^NOCTULE_VERSION=' gradle.properties | cut -d= -f2)"
             echo "value=${DEFAULT_VERSION}" >> "$GITHUB_OUTPUT"
           fi
 
@@ -57,10 +57,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ./gradlew \
-            -PSONIC_VERSION="${{ steps.version.outputs.value }}" \
-            :sonic-core:publishReleasePublicationToGitHubPackagesRepository \
-            :sonic-audio:publishReleasePublicationToGitHubPackagesRepository \
-            :sonic-auth:publishReleasePublicationToGitHubPackagesRepository \
-            :sonic-modem-ggwave:publishReleasePublicationToGitHubPackagesRepository \
-            :sonic-android:publishReleasePublicationToGitHubPackagesRepository \
+            -PNOCTULE_VERSION="${{ steps.version.outputs.value }}" \
+            :noctule-core:publishReleasePublicationToGitHubPackagesRepository \
+            :noctule-audio:publishReleasePublicationToGitHubPackagesRepository \
+            :noctule-auth:publishReleasePublicationToGitHubPackagesRepository \
+            :noctule-modem-ggwave:publishReleasePublicationToGitHubPackagesRepository \
+            :noctule-android:publishReleasePublicationToGitHubPackagesRepository \
             --stacktrace

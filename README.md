@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="docs/brand/icon.svg" alt="Sonic SDK icon: a wax seal with a bat on it" width="112">
+  <img src="docs/brand/icon.svg" alt="Noctule icon: a wax seal with a bat on it" width="112">
 </p>
 
-<h1 align="center">Sonic SDK</h1>
+<h1 align="center">Noctule</h1>
 
 <p align="center">
   <img src="docs/brand/banner.png" alt="Eep, an orange bat, sends musical notes to Eeko, a teal bat with big ears" width="100%">
 </p>
 
-<p align="center"><strong>Eep</strong> talks, <strong>Eeko</strong> listens. <a href="sonic-eeko/README.md">Watch them pass a message between two phones.</a></p>
+<p align="center"><strong>Eep</strong> talks, <strong>Eeko</strong> listens. <a href="noctule-eeko/README.md">Watch them pass a message between two phones.</a></p>
 
 Offline proximity verification between Android phones over near-ultrasonic sound. Work in progress: a first
 test between two real phones worked, but range, noise and different phone models have not been measured.
@@ -25,7 +25,7 @@ Android 8 (API 26) or newer, on both phones.
 maven { url = uri("https://jitpack.io") }
 
 // app/build.gradle.kts
-implementation("com.github.aman0-007.sonic-sdk:sonic-android:4c5d209315")
+implementation("com.github.aman0-007.sonic-sdk:noctule-android:4c5d209315")
 ```
 
 **2. Ask for the microphone** (the SDK's manifest already declares `RECORD_AUDIO`)
@@ -38,16 +38,16 @@ askForMic.launch(Manifest.permission.RECORD_AUDIO)
 **3. Talk and listen**
 
 ```kotlin
-val sonic = SonicClient(context) // sonic.close() when done
+val noctule = NoctuleClient(context) // noctule.close() when done
 
 // Hear texts from nearby phones
 lifecycleScope.launch {
-    sonic.messages().collect { text -> show(text) }
+    noctule.messages().collect { text -> show(text) }
 }
 
 // Send one
 lifecycleScope.launch {
-    when (sonic.send("Hello")) {
+    when (noctule.send("Hello")) {
         SendResult.Delivered -> show("Someone heard it")
         SendResult.NoReply -> show("Nobody replied")
         SendResult.ChannelBusy -> show("Too noisy, try again")
@@ -76,13 +76,13 @@ Only one phone can talk at a time. In simulations of short texts sent to one lis
 
 | Module | Type | Status |
 |---|---|---|
-| `sonic-core` | Kotlin/JVM | Wire format, contracts and session state machines. |
-| `sonic-modem-ggwave` | Android library + NDK | `ggwave` v0.4.3 behind `AcousticModem`. |
-| `sonic-audio` | Android library, Kotlin only | Microphone, speaker, routing, volume and channel sensing. |
-| `sonic-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, redemption policies and the replay ledger. |
-| `sonic-android` | Android library (optional) | High-level `SonicClient` wrapper wiring all four modules into a simple API. |
-| `sonic-demo` | Android app | Small Kotlin test APK (`dev.sonicsdk.demo`) for testing between two phones. |
-| `sonic-eeko` | Android app | [Eeko](sonic-eeko/README.md): type a text, and two cartoon bats show every step of its trip by sound. |
+| `noctule-core` | Kotlin/JVM | Wire format, contracts and session state machines. |
+| `noctule-modem-ggwave` | Android library + NDK | `ggwave` v0.4.3 behind `AcousticModem`. |
+| `noctule-audio` | Android library, Kotlin only | Microphone, speaker, routing, volume and channel sensing. |
+| `noctule-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, redemption policies and the replay ledger. |
+| `noctule-android` | Android library (optional) | High-level `NoctuleClient` wrapper wiring all four modules into a simple API. |
+| `noctule-demo` | Android app | Small Kotlin test APK (`io.github.aman0007.noctule.demo`) for testing between two phones. |
+| `noctule-eeko` | Android app | [Eeko](noctule-eeko/README.md): type a text, and two cartoon bats show every step of its trip by sound. |
 
 ## Using in your Android app
 
@@ -108,38 +108,38 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:sonic-android:4c5d209315")
+    implementation("com.github.aman0-007.sonic-sdk:noctule-android:4c5d209315")
 }
 ```
 
 ```kotlin
-val sonic = SonicClient(context) // call sonic.close() when done
+val noctule = NoctuleClient(context) // call noctule.close() when done
 
 // Sender phone (request RECORD_AUDIO first)
-val result = sonic.sendToken(tokenKey)
+val result = noctule.sendToken(tokenKey)
 
 // Validator phone
-sonic.listen(keys = issuerKeyRing, domainId = 0x1234).collect { event ->
+noctule.listen(keys = issuerKeyRing, domainId = 0x1234).collect { event ->
     // ResponderEvent.Accepted / Rejected / ...
 }
 ```
 
 #### Pick only the module you need
 
-`sonic-audio`, `sonic-auth`, and `sonic-modem-ggwave` do not depend on each other — each depends only on `sonic-core`:
+`noctule-audio`, `noctule-auth`, and `noctule-modem-ggwave` do not depend on each other — each depends only on `noctule-core`:
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:sonic-core:4c5d209315")         // JVM or Android, standalone
-    implementation("com.github.aman0-007.sonic-sdk:sonic-modem-ggwave:4c5d209315") // modem + sonic-core only
-    implementation("com.github.aman0-007.sonic-sdk:sonic-audio:4c5d209315")        // audio + sonic-core only
-    implementation("com.github.aman0-007.sonic-sdk:sonic-auth:4c5d209315")         // auth + replay DB + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:noctule-core:4c5d209315")         // JVM or Android, standalone
+    implementation("com.github.aman0-007.sonic-sdk:noctule-modem-ggwave:4c5d209315") // modem + noctule-core only
+    implementation("com.github.aman0-007.sonic-sdk:noctule-audio:4c5d209315")        // audio + noctule-core only
+    implementation("com.github.aman0-007.sonic-sdk:noctule-auth:4c5d209315")         // auth + replay DB + noctule-core only
 }
 ```
 
 ### Via GitHub Packages (requires a GitHub token with `read:packages`)
 
-All 5 library modules are also published as `dev.sonicsdk:<module>:<version>` when a `v*` tag is pushed via `.github/workflows/publish.yml`:
+All 5 library modules are also published as `io.github.aman0007.noctule:<module>:<version>` when a `v*` tag is pushed via `.github/workflows/publish.yml`:
 
 ```kotlin
 maven {
@@ -172,25 +172,25 @@ To test publishing locally from this repo:
 ## Building and testing
 
 ```
-./gradlew :sonic-core:test    # needs a JDK only
+./gradlew :noctule-core:test    # needs a JDK only
 ./gradlew assembleDebug       # needs the Android SDK, platform 36, NDK 28.2 and CMake 3.22.1
 
 # Real ggwave through the real JNI bridge, on the JVM. Also needs a host C++ compiler and cmake.
-./gradlew :sonic-modem-ggwave:testDebugUnitTest
+./gradlew :noctule-modem-ggwave:testDebugUnitTest
 # The C++ layer under address, undefined-behaviour and thread sanitizers.
-./gradlew :sonic-modem-ggwave:nativeTestMemory :sonic-modem-ggwave:nativeTestThread
+./gradlew :noctule-modem-ggwave:nativeTestMemory :noctule-modem-ggwave:nativeTestThread
 # The same JVM test suite on a device or emulator.
-./gradlew :sonic-modem-ggwave:connectedDebugAndroidTest
+./gradlew :noctule-modem-ggwave:connectedDebugAndroidTest
 
 # Channel sensor against real ggwave bursts, plus routing, volume and playback logic, on the JVM.
-./gradlew :sonic-audio:testDebugUnitTest
+./gradlew :noctule-audio:testDebugUnitTest
 # Real AudioRecord and AudioTrack. Tests that capture are skipped unless RECORD_AUDIO is granted to
-# dev.sonicsdk.audio.test, and the denied-permission test only runs without it.
-./gradlew :sonic-audio:connectedDebugAndroidTest
+# io.github.aman0007.noctule.audio.test, and the denied-permission test only runs without it.
+./gradlew :noctule-audio:connectedDebugAndroidTest
 
 # Authentication, including real sessions over a simulated channel. Then the Room ledger on a device.
-./gradlew :sonic-auth:testDebugUnitTest
-./gradlew :sonic-auth:connectedDebugAndroidTest
+./gradlew :noctule-auth:testDebugUnitTest
+./gradlew :noctule-auth:connectedDebugAndroidTest
 ```
 
 ## Security: what the app must handle
@@ -219,6 +219,6 @@ This SDK makes proxy attendance and ticket sharing harder, not impossible.
 
 ## R8
 
-Nothing to add: the libraries carry the rules they need. `sonic-modem-ggwave` keeps the class its native code
-looks up by name, and Room, which `sonic-auth` uses, keeps its generated database. `sonic-core` and
-`sonic-audio` use no reflection or JNI, so they need none.
+Nothing to add: the libraries carry the rules they need. `noctule-modem-ggwave` keeps the class its native code
+looks up by name, and Room, which `noctule-auth` uses, keeps its generated database. `noctule-core` and
+`noctule-audio` use no reflection or JNI, so they need none.
