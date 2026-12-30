@@ -13,6 +13,10 @@ public interface PcmPort {
     /** Plays [pcm] and returns once it has left the speaker, not merely been buffered. */
     public suspend fun play(pcm: FloatArray)
 
+    /** The same at [volume], from 0 to 1, on top of the device's own volume. */
+    public suspend fun play(pcm: FloatArray, volume: Float): Unit =
+        play(if (volume == 1f) pcm else FloatArray(pcm.size) { pcm[it] * volume })
+
     /**
      * Silences output and restores anything changed for the burst, such as media volume.
      * Called after every [play], including failed and cancelled ones, in a non-cancellable context.

@@ -6,15 +6,12 @@ import io.github.aman0007.noctule.core.audio.PcmPort
 import io.github.aman0007.noctule.core.audio.NoctuleAudioException
 import io.github.aman0007.noctule.core.auth.FrameAuthenticator
 import io.github.aman0007.noctule.core.internal.HalfDuplexLink
-import io.github.aman0007.noctule.core.internal.ListenBeforeTalk
+import io.github.aman0007.noctule.core.internal.Repeater
 import io.github.aman0007.noctule.core.modem.AcousticModem
-import io.github.aman0007.noctule.core.modem.DecoderConfig
 import io.github.aman0007.noctule.core.modem.ModemException
 import io.github.aman0007.noctule.core.modem.ModemProfile
 import io.github.aman0007.noctule.core.wire.AckStatus
 import io.github.aman0007.noctule.core.wire.Frame
-import io.github.aman0007.noctule.core.wire.FrameClass
-import io.github.aman0007.noctule.core.wire.FrameDecodeResult
 import io.github.aman0007.noctule.core.wire.FrameType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -44,8 +41,7 @@ public class SenderSession(
     }
 
     private val timing = config.timing
-    private val listenBeforeTalk =
-        ListenBeforeTalk(sensor, config, modem.capabilities.sampleRateHz, random)
+    private val repeater = Repeater(modem, sensor, config, clock, random)
     private val sending = Mutex()
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
 
@@ -68,10 +64,7 @@ public class SenderSession(
     ): SessionState.Terminal {
         require(token.type == FrameType.TOKEN) { "Only TOKEN frames can be sent: ${token.type}" }
         require(profile in modem.capabilities.profiles) { "Modem does not support $profile" }
-        if (ackMode is AckMode.AcousticOffline) {
-            val minimum = timing.ackTurnaround + modem.capabilities.airtime(FrameClass.SHORT, profile)
-            require(ackMode.window > minimum) { "ACK window must exceed $minimum for $profile" }
-        }
+        if (ackMode is AckMode.AcousticOffline) repeater.requireUsable(profile, ackMode.window)
         check(sending.tryLock()) { "A send is already in progress" }
         var outcome: SessionState = _state.value
         try {
@@ -100,13 +93,12 @@ public class SenderSession(
 
     private suspend fun run(token: Frame, ackMode: AckMode, profile: ModemProfile): SessionState.Terminal =
         try {
-            val pcm = modem.encode(token.encode(), profile)
             HalfDuplexLink.use(port, clock, timing.selfEchoTail) { link ->
                 when (ackMode) {
                     AckMode.None ->
-                        if (transmit(link, pcm, attempt = 1)) SessionState.Sent else CHANNEL_BUSY
-                    is AckMode.ExternalCallback -> sendOneWay(link, token, pcm, ackMode)
-                    is AckMode.AcousticOffline -> sendWithAck(link, token, pcm, profile, ackMode)
+                        if (repeater.playOnce(link, token, profile, report = ::report)) SessionState.Sent else CHANNEL_BUSY
+                    is AckMode.ExternalCallback -> sendOneWay(link, token, profile, ackMode)
+                    is AckMode.AcousticOffline -> sendWithAck(link, token, profile, ackMode)
                 }
             }
         } catch (e: NoctuleAudioException) {
@@ -118,14 +110,15 @@ public class SenderSession(
     private suspend fun sendOneWay(
         link: HalfDuplexLink,
         token: Frame,
-        pcm: FloatArray,
+        profile: ModemProfile,
         mode: AckMode.ExternalCallback,
     ): SessionState.Terminal {
         val confirmation = PendingConfirmation(token)
         // Registered once the channel is clear, right before playback, so confirmations cannot arrive
         // before anything is transmitted yet can still arrive before the burst finishes playing.
-        if (!transmit(link, pcm, attempt = 1, beforePlay = { pending = confirmation })) return CHANNEL_BUSY
-        _state.value = SessionState.AwaitingAck(1)
+        val played = repeater.playOnce(link, token, profile, beforePlay = { pending = confirmation }, ::report)
+        if (!played) return CHANNEL_BUSY
+        report(SendStep.LISTENING, 1)
         val status = withTimeoutOrNull(mode.timeout) { confirmation.status.await() }
         return status?.toTerminal() ?: SessionState.Failed(FailureReason.AckTimeout(1))
     }
@@ -133,49 +126,28 @@ public class SenderSession(
     private suspend fun sendWithAck(
         link: HalfDuplexLink,
         token: Frame,
-        pcm: FloatArray,
         profile: ModemProfile,
         mode: AckMode.AcousticOffline,
-    ): SessionState.Terminal =
-        modem.openDecoder(DecoderConfig(setOf(profile), setOf(FrameClass.SHORT))).use { decoder ->
-            for (attempt in 1..mode.maxAttempts) {
-                // Every attempt plays the same samples, so the nonce never changes between retries.
-                if (!transmit(link, pcm, attempt)) {
-                    return@use if (attempt == 1) CHANNEL_BUSY
-                    else SessionState.Failed(FailureReason.AckTimeout(attempt - 1))
-                }
-                _state.value = SessionState.AwaitingAck(attempt)
-                decoder.reset()
-                val status = withTimeoutOrNull(mode.window) { awaitAck(link, decoder, token) }
-                if (status != null) return@use status.toTerminal()
-            }
-            SessionState.Failed(FailureReason.AckTimeout(mode.maxAttempts))
+    ): SessionState.Terminal {
+        val plan = Repeater.Plan(profile, mode.window, mode.tryFor, mode.maxAttempts)
+        // Every attempt plays the same frame, so the nonce never changes between retries.
+        val outcome = repeater.untilAnswered(link, token, plan, ::report) { ack ->
+            // Null means an ACK for someone else or a forgery. Either way, keep listening.
+            if (ack.type == FrameType.ACK && ack.domainId == token.domainId) authenticator.verifyAck(token, ack) else null
         }
-
-    private suspend fun transmit(
-        link: HalfDuplexLink,
-        pcm: FloatArray,
-        attempt: Int,
-        beforePlay: () -> Unit = {},
-    ): Boolean {
-        _state.value = SessionState.Sensing(attempt)
-        if (!listenBeforeTalk.awaitFreeChannel(link, attempt)) return false
-        beforePlay()
-        _state.value = SessionState.Transmitting(attempt)
-        link.transmit(pcm)
-        return true
+        return when (outcome) {
+            is Repeater.Outcome.Answered -> outcome.answer.toTerminal()
+            is Repeater.Outcome.Unanswered ->
+                if (outcome.attempts == 0) CHANNEL_BUSY
+                else SessionState.Failed(FailureReason.AckTimeout(outcome.attempts))
+        }
     }
 
-    private suspend fun awaitAck(link: HalfDuplexLink, decoder: AcousticModem.Decoder, token: Frame): AckStatus {
-        while (true) {
-            val received = link.receiveTracked()
-            if (received.discontinuous) decoder.reset()
-            for (raw in decoder.decode(received.chunk.samples, received.chunk.length)) {
-                val ack = (Frame.decode(raw.bytes) as? FrameDecodeResult.Valid)?.frame ?: continue
-                if (ack.type != FrameType.ACK || ack.domainId != token.domainId) continue
-                // Null means an ACK for someone else or a forgery. Either way, keep listening.
-                authenticator.verifyAck(token, ack)?.let { return it }
-            }
+    private fun report(step: SendStep, attempt: Int) {
+        _state.value = when (step) {
+            SendStep.WAITING -> SessionState.Sensing(attempt)
+            SendStep.PLAYING -> SessionState.Transmitting(attempt)
+            SendStep.LISTENING -> SessionState.AwaitingAck(attempt)
         }
     }
 

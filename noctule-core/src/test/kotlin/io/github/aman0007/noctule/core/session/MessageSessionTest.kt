@@ -219,6 +219,56 @@ class MessageSessionTest {
     }
 
     @Test
+    fun `progress shows every step of every attempt`() = simulate { world ->
+        world.air.channel = { index, pcm -> pcm.takeIf { index != 0 } }
+        world.phone(2).listen()
+        val seen = mutableListOf<SendProgress>()
+        assertEquals(SendResult.Delivered, world.phone(1).session.send("x") { seen += it })
+        assertEquals((1..2).flatMap { attempt -> SendStep.entries.map { SendProgress(it, attempt) } }, seen)
+    }
+
+    @Test
+    fun `a chat starts at the volume that worked last`() = simulate { world ->
+        val a = world.phone(1)
+        world.phone(2).listen()
+        world.air.channel = { index, pcm -> pcm.takeIf { index != 0 } }
+        repeat(2) { a.session.send("hi $it") }
+        delay(61_000)
+        a.session.send("later")
+        assertEquals(listOf(0.5f, 0.8f, 0.8f, 0.5f), a.port.volumes)
+    }
+
+    @Test
+    fun `a long text is split, repeated where needed and joined once`() = simulate { world ->
+        val a = world.phone(1)
+        val b = world.phone(2)
+        b.listen()
+        world.air.channel = { index, pcm -> pcm.takeIf { index != 2 && index != 4 } } // One part and one reply.
+        val text = "नमस्ते दुनिया! ".repeat(5) + "The end."
+        val seen = mutableListOf<SendProgress>()
+        assertEquals(SendResult.Delivered, a.session.send(text) { seen += it })
+        assertEquals(listOf(text), b.heard)
+        assertEquals((text.encodeToByteArray().size + 34) / 35, seen.maxOf { it.part })
+        assertEquals(setOf(seen.last().part), seen.map { it.parts }.toSet())
+        assertEquals(SendResult.Delivered, a.session.send("x".repeat(MessageSession.MAX_TEXT_BYTES)))
+        assertFailsWith<IllegalArgumentException> { a.session.send("x".repeat(MessageSession.MAX_TEXT_BYTES + 1)) }
+        a.assertReleased()
+    }
+
+    @Test
+    fun `a long text can go to many phones, and is dropped if a part is missing`() = simulate { world ->
+        val crowd = List(3) { world.phone(it + 2) }.onEach { it.listen() }
+        val a = world.phone(1)
+        val text = "y".repeat(100)
+        assertEquals(SendResult.Sent, a.session.send(text, waitForReply = false))
+        world.air.channel = { index, pcm -> pcm.takeIf { index != 4 } }
+        a.session.send("z".repeat(100), waitForReply = false)
+        delay(5_000)
+        assertTrue(crowd.all { it.heard == listOf(text) })
+        assertEquals(6, world.air.bursts.size)
+    }
+
+    @Test
     fun `a busy channel is reported and nothing is played`() = simulate { world ->
         world.air.noiseMs += 0L..60_000L
         assertEquals(SendResult.ChannelBusy, world.phone(1).session.send("x"))

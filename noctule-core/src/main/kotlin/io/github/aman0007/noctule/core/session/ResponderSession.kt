@@ -40,13 +40,14 @@ public data class ResponderConfig(
     val domainId: Int,
     /** False for one-way listeners, such as students' phones in a classroom. */
     val acknowledge: Boolean = true,
-    val profiles: Set<ModemProfile> = setOf(ModemProfile.DEFAULT),
+    /** Includes the slower fallback by default. See [ModemProfile.withSlower]. */
+    val profiles: Set<ModemProfile> = ModemProfile.DEFAULT.withSlower,
     /**
      * How long a repeated token gets the same ACK again instead of being verified as a replay. Must
      * outlast a sender's retries, or someone already admitted is told that the token was used.
-     * Raise it if senders use a longer ACK window, more attempts or a longer `maxChannelWait`.
+     * Raise it if senders use a longer [AckMode.AcousticOffline.tryFor].
      */
-    val duplicateWindow: Duration = 20.seconds,
+    val duplicateWindow: Duration = 60.seconds,
     val maxRememberedTokens: Int = 256,
 ) {
     init {

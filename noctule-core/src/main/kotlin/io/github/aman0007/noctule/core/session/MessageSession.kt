@@ -5,17 +5,19 @@ import io.github.aman0007.noctule.core.audio.MonotonicClock
 import io.github.aman0007.noctule.core.audio.PcmPort
 import io.github.aman0007.noctule.core.audio.NoctuleAudioException
 import io.github.aman0007.noctule.core.internal.HalfDuplexLink
-import io.github.aman0007.noctule.core.internal.ListenBeforeTalk
+import io.github.aman0007.noctule.core.internal.HeardFrame
+import io.github.aman0007.noctule.core.internal.Repeater
 import io.github.aman0007.noctule.core.internal.SlidingWindowCache
+import io.github.aman0007.noctule.core.internal.nextFrames
 import io.github.aman0007.noctule.core.modem.AcousticModem
 import io.github.aman0007.noctule.core.modem.DecoderConfig
 import io.github.aman0007.noctule.core.modem.ModemException
 import io.github.aman0007.noctule.core.modem.ModemProfile
 import io.github.aman0007.noctule.core.wire.Frame
 import io.github.aman0007.noctule.core.wire.FrameClass
-import io.github.aman0007.noctule.core.wire.FrameDecodeResult
 import io.github.aman0007.noctule.core.wire.FrameType
 import io.github.aman0007.noctule.core.wire.TextBody
+import io.github.aman0007.noctule.core.wire.TextPart
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -29,7 +31,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
@@ -46,21 +47,34 @@ public sealed interface SendResult {
     /** Nobody replied. Someone may still have heard the message. */
     public data object NoReply : SendResult
 
-    /** Other sounds kept the channel busy, so nothing was played. */
+    /** Other sounds kept the channel busy, so the text, or the rest of a long one, was not played. */
     public data object ChannelBusy : SendResult
 
     /** The microphone, the speaker or the modem failed. */
     public data class Failed(val cause: Throwable) : SendResult
 }
 
+/** How a text is getting on, for example to show "Trying again (2)". */
+public data class SendProgress(
+    val step: SendStep,
+    /** 1 for the first try, 2 for the first repeat, and so on. Starts again for each part. */
+    val attempt: Int,
+    /** From 1 to [parts]. Texts over [TextBody.MAX_TEXT_BYTES] bytes are sent in parts. */
+    val part: Int = 1,
+    val parts: Int = 1,
+)
+
 public data class MessageConfig(
     /** Phones hear only messages on their own channel. Not a secret: any app can pick the same one. */
     val channel: Int = 0,
-    /** Must be the same on both phones. */
+    /** Must be the same on both phones. Listeners also hear its [ModemProfile.slower] fallback. */
     val profile: ModemProfile = ModemProfile.DEFAULT,
     /** How long to wait for a reply after each attempt. */
     val replyWindow: Duration = 3.seconds,
-    /** How long to keep repeating a message that gets no reply. The first attempt is always finished. */
+    /**
+     * How long to keep repeating a message that gets no reply. The first attempt is always finished.
+     * Each part of a long message gets this time.
+     */
     val tryFor: Duration = 20.seconds,
     /** A message repeated within this time of its last copy is answered, but not delivered again. */
     val duplicateWindow: Duration = 60.seconds,
@@ -92,9 +106,9 @@ public class MessageSession(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val timing = config.session.timing
-    private val listenBeforeTalk =
-        ListenBeforeTalk(sensor, config.session, modem.capabilities.sampleRateHz, random)
+    private val repeater = Repeater(modem, sensor, config.session, clock, random)
     private val answered = SlidingWindowCache<Frame, Unit>(config.duplicateWindow, MAX_REMEMBERED, clock)
+    private val partial = SlidingWindowCache<Pair<Int, Int>, Array<TextPart?>>(config.duplicateWindow, MAX_PARTIAL, clock)
     private val listening = Mutex()
 
     /** Held for a whole send, and by the listener while it replies, so neither cuts the other off. */
@@ -103,34 +117,39 @@ public class MessageSession(
     /** The microphone can be open only once. */
     private val microphone = Mutex()
     private val sending = MutableStateFlow(false)
+    private val listenFor = DecoderConfig(
+        config.profile.withSlower intersect modem.capabilities.profiles,
+        setOf(FrameClass.STANDARD, FrameClass.LONG),
+    )
 
     init {
-        require(config.profile in modem.capabilities.profiles) { "Modem does not support ${config.profile}" }
-        val minimum = timing.ackTurnaround + modem.capabilities.airtime(FrameClass.SHORT, config.profile)
-        require(config.replyWindow > minimum) { "replyWindow must exceed $minimum for ${config.profile}" }
+        repeater.requireUsable(config.profile, config.replyWindow)
     }
 
     /**
-     * Plays [text], repeating it until another phone replies or [tryFor] is over. Calls made while another send is running
-     * wait their turn. Audio and modem failures are returned, not thrown.
+     * Plays [text], repeating it until another phone replies or [tryFor] is over. Long texts go out in
+     * parts, one after the other. Calls made while another send is running wait their turn. Audio and
+     * modem failures are returned, not thrown.
      *
      * @param waitForReply false when many phones listen: they stay silent, and the result is
      *   [SendResult.Sent]
      * @param tryFor for example longer in a crowd. A send always gets one full attempt, so a very short
      *   time means that nothing is repeated.
-     * @throws IllegalArgumentException if [text] is empty or over [TextBody.MAX_TEXT_BYTES] bytes
+     * @param onProgress called on the session's dispatcher as each step begins
+     * @throws IllegalArgumentException if [text] is empty or over [MAX_TEXT_BYTES] bytes
      */
     public suspend fun send(
         text: String,
         waitForReply: Boolean = true,
         tryFor: Duration = config.tryFor,
+        onProgress: (SendProgress) -> Unit = {},
     ): SendResult {
         require(tryFor.isFinite() && tryFor.isPositive()) { "tryFor must be finite and positive" }
-        val frame = TextBody(text, random.nextInt(0x10000), waitForReply).toFrame(config.channel)
+        val frames = toFrames(text, waitForReply)
         return speaking.withLock {
             sending.value = true
             try {
-                microphone.withLock { withContext(dispatcher) { transmit(frame, waitForReply, tryFor) } }
+                microphone.withLock { withContext(dispatcher) { transmit(frames, waitForReply, tryFor, onProgress) } }
             } finally {
                 sending.value = false
             }
@@ -154,33 +173,33 @@ public class MessageSession(
         // Unlimited, so that a slow collector neither loses a message nor delays a reply.
     }.buffer(Channel.UNLIMITED).flowOn(dispatcher)
 
-    private suspend fun transmit(frame: Frame, waitForReply: Boolean, tryFor: Duration): SendResult = try {
-        val startedAt = clock.nanos()
-        val pcm = modem.encode(frame.encode(), config.profile)
+    private fun toFrames(text: String, waitForReply: Boolean): List<Frame> {
+        val nonce = random.nextInt(0x10000)
+        if (text.isNotEmpty() && text.encodeToByteArray().size <= TextBody.MAX_TEXT_BYTES) {
+            return listOf(TextBody(text, nonce, waitForReply).toFrame(config.channel))
+        }
+        return TextPart.split(text, nonce, waitForReply).map { it.toFrame(config.channel) }
+    }
+
+    private suspend fun transmit(
+        frames: List<Frame>,
+        waitForReply: Boolean,
+        tryFor: Duration,
+        onProgress: (SendProgress) -> Unit,
+    ): SendResult = try {
         HalfDuplexLink.use(port, clock, timing.selfEchoTail) { link ->
-            if (!waitForReply) {
-                if (!awaitFreeChannel(link, attempt = 1, startedAt, lastStart = tryFor)) return@use SendResult.ChannelBusy
-                link.transmit(pcm)
-                return@use SendResult.Sent
-            }
-            val expected = TextBody.ackFor(frame)
-            // A repeat only starts if it and its reply can finish in time.
-            val lastStart = tryFor - config.replyWindow -
-                modem.capabilities.airtime(frame.type.frameClass, config.profile)
-            openDecoder(FrameClass.SHORT).use { decoder ->
-                var attempt = 0
-                while (awaitFreeChannel(link, attempt + 1, startedAt, lastStart)) {
-                    attempt++
-                    link.transmit(pcm)
-                    decoder.reset()
-                    val heard = withTimeoutOrNull(config.replyWindow) {
-                        while (expected !in nextFrames(link, decoder)) Unit
-                        true
-                    }
-                    if (heard == true) return@use SendResult.Delivered
+            for ((index, frame) in frames.withIndex()) {
+                val report = { step: SendStep, attempt: Int ->
+                    onProgress(SendProgress(step, attempt, index + 1, frames.size))
                 }
-                if (attempt == 0) SendResult.ChannelBusy else SendResult.NoReply
+                if (waitForReply) {
+                    val attempts = attemptsWithoutReply(link, frame, tryFor, report) ?: continue
+                    return@use if (attempts == 0) SendResult.ChannelBusy else SendResult.NoReply
+                } else if (!repeater.playOnce(link, frame, config.profile, report = report)) {
+                    return@use SendResult.ChannelBusy
+                }
             }
+            if (waitForReply) SendResult.Delivered else SendResult.Sent
         }
     } catch (e: NoctuleAudioException) {
         SendResult.Failed(e)
@@ -188,63 +207,77 @@ public class MessageSession(
         SendResult.Failed(e)
     }
 
-    /** False once [lastStart] after [startedAt] has passed. The first wait may run over it. */
-    private suspend fun awaitFreeChannel(
+    /** Null once somebody has replied. Otherwise the number of attempts that nobody replied to. */
+    private suspend fun attemptsWithoutReply(
         link: HalfDuplexLink,
-        attempt: Int,
-        startedAt: Long,
-        lastStart: Duration,
-    ): Boolean {
-        fun remaining() = lastStart - (clock.nanos() - startedAt).nanoseconds
-        if (attempt == 1 && listenBeforeTalk.awaitFreeChannel(link, attempt)) return true
-        while (remaining().isPositive()) {
-            if (withTimeoutOrNull(remaining()) { listenBeforeTalk.awaitFreeChannel(link, attempt) } == true) return true
-        }
-        return false
+        frame: Frame,
+        tryFor: Duration,
+        report: (SendStep, Int) -> Unit,
+    ): Int? {
+        val expected = TextBody.ackFor(frame)
+        val plan = Repeater.Plan(config.profile, config.replyWindow, tryFor)
+        val outcome = repeater.untilAnswered(link, frame, plan, report) { reply -> reply.takeIf { it == expected } }
+        return (outcome as? Repeater.Outcome.Unanswered)?.attempts
     }
 
     private suspend fun hear(deliver: (String) -> Unit): Unit =
         HalfDuplexLink.use(port, clock, timing.selfEchoTail) { link ->
-            openDecoder(FrameClass.STANDARD, FrameClass.LONG).use { decoder ->
+            modem.openDecoder(listenFor).use { decoder ->
                 while (true) {
                     val frames = nextFrames(link, decoder)
                     val decodedAt = clock.nanos()
-                    for (frame in frames) handle(frame, link, decoder, decodedAt, deliver)
+                    for (heard in frames) handle(heard, link, decoder, decodedAt, deliver)
                 }
             }
         }
 
     private suspend fun handle(
-        frame: Frame,
+        heard: HeardFrame,
         link: HalfDuplexLink,
         decoder: AcousticModem.Decoder,
         decodedAt: Long,
         deliver: (String) -> Unit,
     ) {
-        if (frame.type != FrameType.TEXT && frame.type != FrameType.TEXT_LONG) return
+        val frame = heard.frame
         if (frame.domainId != config.channel) return
-        val body = TextBody.parse(frame) ?: return
+        val whole = if (frame.type == FrameType.TEXT || frame.type == FrameType.TEXT_LONG) TextBody.parse(frame) else null
+        val part = if (frame.type == FrameType.TEXT_PART) TextPart.parse(frame) else null
+        val wantsReply = whole?.wantsReply ?: part?.wantsReply ?: return
         // Taken before delivery: the app may send at once on receiving, and must not cut the reply off.
         // If a send of our own is already waiting it goes first, and the other phone will try again.
-        val mayReply = body.wantsReply && speaking.tryLock()
+        val mayReply = wantsReply && speaking.tryLock()
         try {
             val isNew = answered[frame] == null
             answered[frame] = Unit
-            if (isNew) deliver(body.text)
-            if (mayReply) reply(frame, isNew, link, decoder, decodedAt)
+            if (isNew) (whole?.text ?: part?.let(::join))?.let(deliver)
+            if (mayReply) reply(heard, isNew, link, decoder, decodedAt)
         } finally {
             if (mayReply) speaking.unlock()
         }
     }
 
+    /** Keeps [part], and returns the whole text once no part is missing. */
+    private fun join(part: TextPart): String? {
+        val key = part.nonce to part.count
+        val parts = partial[key] ?: arrayOfNulls(part.count)
+        parts[part.index] = part
+        val complete = parts.filterNotNull()
+        if (complete.size < part.count) {
+            partial[key] = parts
+            return null
+        }
+        partial.remove(key)
+        return TextPart.join(complete)
+    }
+
     private suspend fun reply(
-        frame: Frame,
+        heard: HeardFrame,
         isFirst: Boolean,
         link: HalfDuplexLink,
         decoder: AcousticModem.Decoder,
         decodedAt: Long,
     ) {
-        val pcm = modem.encode(TextBody.ackFor(frame).encode(), config.profile)
+        val pcm = modem.encode(TextBody.ackFor(heard.frame).encode(), heard.profile)
         val elapsed = (clock.nanos() - decodedAt).coerceAtLeast(0L).nanoseconds
         // Two listeners whose replies drowned each other out would do so again in the same way on every
         // repeat, so repeats are shifted at random. Stays inside the idle guard, which keeps senders quiet.
@@ -258,18 +291,10 @@ public class MessageSession(
         decoder.reset()
     }
 
-    private fun openDecoder(vararg sizes: FrameClass) =
-        modem.openDecoder(DecoderConfig(setOf(config.profile), sizes.toSet()))
-
-    private suspend fun nextFrames(link: HalfDuplexLink, decoder: AcousticModem.Decoder): List<Frame> {
-        val received = link.receiveTracked()
-        if (received.discontinuous) decoder.reset()
-        return decoder.decode(received.chunk.samples, received.chunk.length)
-            .mapNotNull { (Frame.decode(it.bytes) as? FrameDecodeResult.Valid)?.frame }
-            .distinct()
-    }
-
-    private companion object {
-        const val MAX_REMEMBERED = 256
+    public companion object {
+        /** The longest text [send] accepts, in bytes of UTF-8. */
+        public const val MAX_TEXT_BYTES: Int = TextPart.MAX_TEXT_BYTES
+        private const val MAX_REMEMBERED = 256
+        private const val MAX_PARTIAL = 16
     }
 }

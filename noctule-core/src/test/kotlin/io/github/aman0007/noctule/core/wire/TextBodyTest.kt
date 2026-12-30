@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class TextBodyTest {
     @Test
@@ -48,5 +49,27 @@ class TextBodyTest {
     fun `each message has its own reply`() {
         val replies = listOf(1, 2).map { TextBody.ackFor(TextBody("Hi", it, true).toFrame(1)) }
         assertNotEquals(replies[0], replies[1])
+    }
+}
+
+class TextPartTest {
+    @Test
+    fun `parts survive the trip in any order and bad ones are refused`() {
+        val text = "Noctule bats call at 20 kHz. 🦇 ".repeat(5)
+        val frames = TextPart.split(text, nonce = 0xBEEF, wantsReply = true).map { it.toFrame(9) }
+        val parts = frames.map { TextPart.parse(it)!! }
+        assertEquals(text, TextPart.join(parts))
+        assertEquals(parts.indices.toList(), parts.map { it.index })
+        assertTrue(parts.all { it.nonce == 0xBEEF && it.wantsReply && it.count == parts.size })
+        val cutCharacter = TextPart.split("🦇".repeat(9), nonce = 1, wantsReply = false).take(1)
+        assertNull(TextPart.join(cutCharacter))
+
+        fun damaged(at: Int, value: Int) =
+            TextPart.parse(Frame(FrameType.TEXT_PART, 9, frames[0].body.also { it[at] = value.toByte() }))
+        assertNull(damaged(0, 0)) // Empty.
+        assertNull(damaged(0, 36)) // Longer than a part.
+        assertNull(damaged(3, 0x00)) // No parts.
+        assertNull(damaged(3, 0x22)) // Third of two.
+        assertNull(damaged(3, 0x09)) // More than allowed.
     }
 }

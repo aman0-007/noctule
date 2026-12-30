@@ -88,6 +88,14 @@ class FakePort(private val air: FakeAir) : PcmPort {
         }
     }
 
+    /** Volume of each burst. Not applied to the samples, whose exact levels carry the fake frames. */
+    val volumes = mutableListOf<Float>()
+
+    override suspend fun play(pcm: FloatArray, volume: Float) {
+        volumes += volume
+        play(pcm)
+    }
+
     override suspend fun play(pcm: FloatArray) {
         playFailure?.let { throw it }
         val durationMs = (pcm.size / SAMPLES_PER_MS).toLong()

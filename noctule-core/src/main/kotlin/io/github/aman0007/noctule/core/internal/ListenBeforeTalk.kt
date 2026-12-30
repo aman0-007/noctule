@@ -22,6 +22,9 @@ internal class ListenBeforeTalk(
         require(sampleRateHz > 0) { "sampleRateHz must be positive: $sampleRateHz" }
     }
 
+    /** The longest wait on a quiet channel. */
+    val longestBackoff: Duration = config.timing.idleGuard + config.backoffSlot * config.maxBackoffSlots
+
     /**
      * Returns false if the channel never became free in time.
      * @throws NoctuleAudioException if the microphone delivered nothing, which is not a busy channel

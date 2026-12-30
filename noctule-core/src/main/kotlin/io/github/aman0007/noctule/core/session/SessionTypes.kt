@@ -1,5 +1,6 @@
 package io.github.aman0007.noctule.core.session
 
+import io.github.aman0007.noctule.core.modem.ModemProfile
 import io.github.aman0007.noctule.core.wire.AckStatus
 import io.github.aman0007.noctule.core.wire.Frame
 import kotlin.time.Duration
@@ -17,15 +18,31 @@ public sealed interface AckMode {
         }
     }
 
-    /** Waits [window] after each burst for a signed ACK, resending the same frame if none arrives. */
+    /**
+     * Waits [window] after each burst for a signed ACK, and repeats the same frame until one arrives or
+     * [tryFor] is over. The first attempt is always finished. Keep [tryFor] well under a minute, because
+     * tokens expire.
+     */
     public data class AcousticOffline(
         val window: Duration = 2.seconds,
-        val maxAttempts: Int = 3,
+        val maxAttempts: Int = Int.MAX_VALUE,
+        val tryFor: Duration = 20.seconds,
     ) : AckMode {
         init {
+            require(tryFor.isFinite() && tryFor.isPositive()) { "tryFor must be finite and positive" }
             require(maxAttempts >= 1) { "maxAttempts must be at least 1" }
         }
     }
+}
+
+/** What a send is doing right now. */
+public enum class SendStep {
+    /** Waiting for other sounds to stop. */
+    WAITING,
+    PLAYING,
+
+    /** Listening for an answer. */
+    LISTENING,
 }
 
 public sealed interface SessionState {
@@ -94,7 +111,7 @@ public data class LinkTiming(
 
 /**
  * Sender tuning. The defaults suit one person at a time at a validator. For crowds, raise the
- * backoff slots and [maxChannelWait], and [AckMode.AcousticOffline.maxAttempts] for more retries.
+ * backoff slots, [maxChannelWait] and [AckMode.AcousticOffline.tryFor].
  * Unlike [timing], the backoff values may differ between phones.
  */
 public data class SessionConfig(
@@ -104,10 +121,19 @@ public data class SessionConfig(
     val initialBackoffSlots: Int = 4,
     val maxBackoffSlots: Int = 16,
     val maxChannelWait: Duration = 5.seconds,
+    /**
+     * Volume of the first attempt, from 0 to 1. Repeats get louder, so that phones close together stay
+     * quiet and distant ones still get through. Set to 1 to always play at full volume. Applies to texts
+     * and tokens that get an answer.
+     */
+    val startVolume: Float = 0.5f,
+    /** Lets repeats alternate with [ModemProfile.slower], for echoing halls. */
+    val slowDown: Boolean = true,
 ) {
     init {
         require(backoffSlot.isFinite() && backoffSlot.isPositive()) { "backoffSlot must be finite and positive" }
         require(maxBackoffSlots <= Int.MAX_VALUE / 2) { "maxBackoffSlots must be at most ${Int.MAX_VALUE / 2}" }
+        require(startVolume > 0f && startVolume <= 1f) { "startVolume must be above 0 and at most 1: $startVolume" }
         require(initialBackoffSlots in 1..maxBackoffSlots) { "initialBackoffSlots must be in 1..maxBackoffSlots" }
         require(maxChannelWait.isFinite() && maxChannelWait > timing.idleGuard + backoffSlot * maxBackoffSlots) {
             "maxChannelWait must be finite and exceed the longest possible backoff"

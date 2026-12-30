@@ -5,6 +5,7 @@ import io.github.aman0007.noctule.core.fakes.FakeAir
 import io.github.aman0007.noctule.core.fakes.FakeAuthenticator
 import io.github.aman0007.noctule.core.fakes.FakeModem
 import io.github.aman0007.noctule.core.fakes.FakePort
+import io.github.aman0007.noctule.core.fakes.SAMPLES_PER_MS
 import io.github.aman0007.noctule.core.modem.ModemException
 import io.github.aman0007.noctule.core.modem.ModemProfile
 import io.github.aman0007.noctule.core.wire.AckBody
@@ -140,10 +141,37 @@ class SessionTest {
     @Test
     fun `gives up after max attempts when nobody answers`() = simulate { w ->
         w.recordStates()
-        assertEquals(SessionState.Failed(FailureReason.AckTimeout(3)), w.rider.send(w.auth.token(1)))
+        val mode = AckMode.AcousticOffline(maxAttempts = 3)
+        assertEquals(SessionState.Failed(FailureReason.AckTimeout(3)), w.rider.send(w.auth.token(1), mode))
         assertEquals(3, w.air.bursts.size)
         assertEquals(listOf(1, 2, 3), w.states.filterIsInstance<SessionState.AwaitingAck>().map { it.attempt })
         w.assertReleased(w.riderPort, w.riderModem)
+    }
+
+    @Test
+    fun `keeps trying until its time is up, louder each time and sometimes slower`() = simulate { w ->
+        val failed = assertIs<SessionState.Failed>(w.rider.send(w.auth.token(1)))
+        val attempts = assertIs<FailureReason.AckTimeout>(failed.reason).attempts
+        assertTrue(attempts in 4..5, "$attempts attempts")
+        assertTrue(currentTime <= 20_100, "took $currentTime ms")
+        assertEquals(listOf(0.5f, 0.8f, 1f, 1f), w.riderPort.volumes.take(4))
+        val airtimes = w.air.bursts.map { it.samples.size / SAMPLES_PER_MS }
+        assertEquals(listOf(1408, 1408, 2112, 1408), airtimes.take(4))
+    }
+
+    @Test
+    fun `a gate that only hears slow tokens is reached on the third attempt`() = simulate { w ->
+        w.startGate(ResponderConfig(domainId = 7, profiles = setOf(ModemProfile.ROBUST)))
+        assertEquals(SessionState.Verified, w.rider.send(w.auth.token(1)))
+        assertEquals(4, w.air.bursts.size)
+    }
+
+    @Test
+    fun `volume and speed can be fixed`() = simulate { w ->
+        val fixed = w.sender(FakeModem(), w.riderPort, config = SessionConfig(startVolume = 1f, slowDown = false))
+        fixed.send(w.auth.token(1))
+        assertTrue(w.riderPort.volumes.all { it == 1f })
+        assertEquals(1, w.air.bursts.map { it.samples.size }.distinct().size)
     }
 
     @Test
@@ -219,7 +247,7 @@ class SessionTest {
         w.startGate()
         val token = w.auth.token(1)
         w.rider.send(token)
-        delay(20_000)
+        delay(60_000)
         assertEquals(SessionState.Failed(FailureReason.Rejected(AckStatus.ALREADY_REDEEMED)), w.rider.send(token))
         assertEquals(ResponderEvent.Rejected(token, AckStatus.ALREADY_REDEEMED), w.events.last())
     }
@@ -239,7 +267,7 @@ class SessionTest {
         w.air.noiseMs += 0L..Long.MAX_VALUE
         assertEquals(SessionState.Failed(FailureReason.ChannelBusy), w.rider.send(w.auth.token(1)))
         assertTrue(w.air.bursts.isEmpty())
-        assertEquals(5_000, currentTime)
+        assertTrue(currentTime in 15_000..20_000, "gave up at $currentTime ms")
         w.assertReleased(w.riderPort, w.riderModem)
     }
 
@@ -315,8 +343,8 @@ class SessionTest {
         val config = SessionConfig()
         val modem = FakeModem()
         for (profile in modem.capabilities.profiles) {
-            val retry = mode.window + config.maxChannelWait + modem.capabilities.airtime(FrameClass.STANDARD, profile)
-            val slowest = retry * (mode.maxAttempts - 1)
+            // Either all repeats fit in tryFor, or the first attempt alone took longer.
+            val slowest = mode.tryFor + config.maxChannelWait + modem.capabilities.airtime(FrameClass.STANDARD, profile)
             assertTrue(ResponderConfig(7).duplicateWindow > slowest + 1.seconds, "$profile needs $slowest")
         }
     }

@@ -19,7 +19,7 @@ public enum class FrameClass(public val bytes: Int) {
     }
 }
 
-/** The 4-bit type field. Codes 0 and 7-15 are reserved. */
+/** The 4-bit type field. Codes 0 and 10-15 are reserved. */
 public enum class FrameType(internal val code: Int, public val frameClass: FrameClass) {
     TOKEN(1, FrameClass.STANDARD),
     ACK(2, FrameClass.SHORT),
@@ -27,6 +27,15 @@ public enum class FrameType(internal val code: Int, public val frameClass: Frame
     TEXT(4, FrameClass.STANDARD),
     TEXT_LONG(5, FrameClass.LONG),
     TEXT_ACK(6, FrameClass.SHORT),
+
+    /** A gate asks one phone, or all of them, to answer. See [CallBody]. */
+    CALL(7, FrameClass.SHORT),
+
+    /** A phone's answer to a call for everyone. See [HelloBody]. */
+    HELLO(8, FrameClass.SHORT),
+
+    /** One piece of a text that is too long for a single frame. */
+    TEXT_PART(9, FrameClass.LONG),
     ;
 
     internal companion object {

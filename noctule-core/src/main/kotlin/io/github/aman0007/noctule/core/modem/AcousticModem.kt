@@ -21,6 +21,16 @@ public enum class ModemProfile {
     NARROWBAND,
     ;
 
+    /** The profile to fall back to when this one does not get through, or null. */
+    public val slower: ModemProfile?
+        get() = when (this) {
+            BALANCED, FAST -> ROBUST
+            ROBUST, NARROWBAND -> null
+        }
+
+    /** What to listen for, so that a sender may slow down: this profile and [slower]. */
+    public val withSlower: Set<ModemProfile> get() = setOfNotNull(this, slower)
+
     public companion object {
         public val DEFAULT: ModemProfile = BALANCED
     }

@@ -72,10 +72,10 @@ internal class HalfDuplexLink private constructor(
     }
 
     /** Plays [pcm]. [PcmPort.stop] always runs, even if playback fails or is cancelled. */
-    suspend fun transmit(pcm: FloatArray) {
+    suspend fun transmit(pcm: FloatArray, volume: Float = 1f) {
         var failure: Throwable? = null
         try {
-            port.play(pcm)
+            port.play(pcm, volume)
         } catch (t: Throwable) {
             failure = t
         }
