@@ -47,6 +47,9 @@ dependencies {
     testImplementation(libs.junit4)
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.coroutines.test)
+    androidTestImplementation(libs.junit4)
+    androidTestImplementation(kotlin("test-junit"))
+    androidTestImplementation(libs.androidx.test.runner)
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { "UnitTest" in it.name }.configureEach {

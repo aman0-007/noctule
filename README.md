@@ -47,11 +47,13 @@ askForMic.launch(Manifest.permission.RECORD_AUDIO)
 **3. Talk and listen**
 
 ```kotlin
-val noctule = NoctuleClient(context) // noctule.close() when done
+val noctule = NoctuleClient(context) // noctule.close() when done, for example in onDestroy
 
 // Hear texts from nearby phones
 lifecycleScope.launch {
-    noctule.messages().collect { text -> show(text) }
+    noctule.messages()
+        .catch { problem -> show(problem.audioProblem?.advice ?: "Listening stopped") } // no permission, headphones...
+        .collect { text -> show(text) }
 }
 
 // Send one
@@ -64,6 +66,9 @@ lifecycleScope.launch {
     }
 }
 ```
+
+Everything here is safe on the main thread, and callbacks arrive where you called from, so they may touch the screen.
+`close()` turns the microphone off and ends whatever is still running.
 
 A phone can do both at once. A text holds up to 280 bytes: 280 plain English letters, or about 90 Hindi ones.
 Texts over 36 bytes are sent in parts, which takes about 4 seconds for each 35 bytes.
@@ -138,7 +143,11 @@ val result = noctule.sendToken(tokenKey)
 
 // Validator phone
 noctule.listen(keys = issuerKeyRing, domainId = 0x1234).collect { event ->
-    // ResponderEvent.Accepted / Rejected / ...
+    when (event) {
+        is ResponderEvent.Accepted -> admit(event.subjectId) // the number the ticket was made for
+        is ResponderEvent.Rejected -> refuse(event.subjectId, event.status)
+        else -> Unit
+    }
 }
 ```
 
@@ -192,6 +201,17 @@ maven {
     }
 }
 ```
+
+### Before you ship
+
+- [ ] Ask for the microphone when it is needed, and say why. Google Play wants that in your privacy policy too.
+- [ ] Listen only while your screen is visible. In the background, Android gives apps silence unless they run a
+      foreground service of type `microphone`.
+- [ ] Handle every result: show `audioProblem?.advice`, and offer another way in, such as a QR code.
+- [ ] Make issuer keys on your server, one for each event or route and day. Never put one in the app you publish.
+- [ ] Give every ticket its own `subjectId`, and check a cancelled one against your own list.
+- [ ] Try it with your own phones, in the real place. Range and phone models are not measured yet: in the first
+      tests, about 20 cm was the most.
 
 ### Publishing a release on JitPack
 
@@ -249,10 +269,10 @@ This SDK makes proxy attendance and ticket sharing harder, not impossible.
   your server along with when it arrived.
 - **Offline gates do not know about each other.** Until they sync, each gate admits the same `SingleUse` ticket
   once, for as long as its key is valid. With `MultiUse`, a copied token works once per gate until it expires.
-  To share redemptions, upload `ReplayStore.unsynced()`, and on the other gates pass each one to
+  To share redemptions, upload `noctule.replayStore.unsynced(limit)`, and on the other gates pass each one to
   `redeem(redemption, RedemptionPolicy.MultiUse)`, then `markSynced`.
-- **`keepUntilSynced`.** `RoomReplayStore` keeps every redemption until `markSynced` is called, so without it the
-  database only grows. Pass `keepUntilSynced = false` if you do not sync.
+- **Syncing.** With `NoctuleConfig(keepReplayUntilSynced = true)`, or `RoomReplayStore` on its own, every redemption is
+  kept until `markSynced` is called. Turn it off if you do not sync, or the database only grows.
 - **Keys are yours to store.** The SDK never saves a key, and wipes its own copies from memory on `close()` as
   far as the JVM allows. Encrypt stored keys with a key from the Android Keystore, and exclude them from backups.
   Put issuer keys only on validators and your server: a stolen one can make any ticket in its scope. Scope them

@@ -3,6 +3,7 @@ package io.github.aman0007.noctule.core.session
 import io.github.aman0007.noctule.core.modem.ModemProfile
 import io.github.aman0007.noctule.core.wire.AckStatus
 import io.github.aman0007.noctule.core.wire.Frame
+import io.github.aman0007.noctule.core.wire.TokenBody
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -73,10 +74,16 @@ public sealed interface FailureReason {
 
 public sealed interface ResponderEvent {
     /** Admit the holder. Emitted exactly once per token, before the ACK is played. */
-    public data class Accepted(val token: Frame) : ResponderEvent
+    public data class Accepted(val token: Frame) : ResponderEvent {
+        /** Whose ticket it is: the `subjectId` its key was derived for. */
+        val subjectId: Long get() = TokenBody.parse(token).subjectId
+    }
 
     /** Authentic but not admitted. */
-    public data class Rejected(val token: Frame, val status: AckStatus) : ResponderEvent
+    public data class Rejected(val token: Frame, val status: AckStatus) : ResponderEvent {
+        /** Whose ticket it is: the `subjectId` its key was derived for. */
+        val subjectId: Long get() = TokenBody.parse(token).subjectId
+    }
 
     /** An acoustic retry of a token already decided. Do not admit again. */
     public data class DuplicateSuppressed(val token: Frame) : ResponderEvent

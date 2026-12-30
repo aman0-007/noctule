@@ -79,8 +79,14 @@ public data class ChallengeResponderConfig(
 
 public sealed interface ChallengeEvent {
     public data class Issued(val challenge: Frame) : ChallengeEvent
-    public data class Accepted(val challenge: Frame, val token: Frame) : ChallengeEvent
-    public data class Rejected(val challenge: Frame, val token: Frame, val status: AckStatus) : ChallengeEvent
+    public data class Accepted(val challenge: Frame, val token: Frame) : ChallengeEvent {
+        /** Whose ticket it is: the `subjectId` its key was derived for. */
+        val subjectId: Long get() = TokenBody.parse(token).subjectId
+    }
+    public data class Rejected(val challenge: Frame, val token: Frame, val status: AckStatus) : ChallengeEvent {
+        /** Whose ticket it is: the `subjectId` its key was derived for. */
+        val subjectId: Long get() = TokenBody.parse(token).subjectId
+    }
     public data class DuplicateSuppressed(val token: Frame) : ChallengeEvent
     public data class Dropped(val reason: DropReason) : ChallengeEvent
     public data class ChallengeFailed(val challenge: Frame?, val cause: Throwable) : ChallengeEvent

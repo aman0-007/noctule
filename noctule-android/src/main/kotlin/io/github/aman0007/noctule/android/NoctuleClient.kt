@@ -45,10 +45,17 @@ import io.github.aman0007.noctule.core.session.SenderSession
 import io.github.aman0007.noctule.core.session.SessionConfig
 import io.github.aman0007.noctule.core.session.SessionState
 import io.github.aman0007.noctule.modem.ggwave.GgwaveModem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -62,6 +69,10 @@ import kotlin.time.Duration.Companion.minutes
 public data class NoctuleConfig(
     val audio: AudioConfig = AudioConfig(),
     val replayDatabaseName: String = DEFAULT_REPLAY_DATABASE,
+    /**
+     * Never forget a redemption until [ReplayStore.markSynced] is called on [NoctuleClient.replayStore].
+     * Only for apps that upload them, or the database grows forever.
+     */
     val keepReplayUntilSynced: Boolean = false,
     /** For [NoctuleClient.send] and [NoctuleClient.messages]. */
     val messages: MessageConfig = MessageConfig(),
@@ -84,13 +95,18 @@ private class OwnedComponents(context: Context, config: NoctuleConfig) {
  * Create one instance per screen or app scope and call [close] when finished.
  * Callers retain ownership of their [TokenKey] and [KeySource] instances.
  *
+ * Safe to call from any thread, the main one included. Callbacks run in the caller's own context, and flows
+ * emit in their collector's, so both may touch the UI there. The microphone and speaker do one thing at a time:
+ * apart from [send] during [messages], finish or cancel one call before starting the next.
+ *
  * Apps that only want one of the underlying modules (for example `noctule-modem-ggwave` alone)
  * can depend on that module directly instead of `noctule-android`.
  */
 public class NoctuleClient internal constructor(
     private val modem: AcousticModem,
     audioPort: PcmPort,
-    private val replayStore: ReplayStore,
+    /** What this phone has redeemed. Upload [ReplayStore.unsynced], then call [ReplayStore.markSynced]. */
+    public val replayStore: ReplayStore,
     public val diagnostics: StateFlow<AudioDiagnostics>,
     public val channel: StateFlow<ChannelState?>,
     public val headset: Flow<OutputDeviceType?>,
@@ -111,6 +127,9 @@ public class NoctuleClient internal constructor(
      * microphone away; listening then continues by itself afterwards. Show [AudioProblem.advice].
      */
     public val listeningInterruption: Flow<AudioProblem?> get() = listening.interruption
+
+    /** Active until [close]. */
+    private val open = Job()
 
     // One session for both directions, so that it can pause listening while it sends.
     private val texts by lazy {
@@ -158,7 +177,7 @@ public class NoctuleClient internal constructor(
      *   other out. The text is then played once and the result is [SendResult.Sent].
      * @param tryFor how long to keep trying, for each part. Null uses [MessageConfig.tryFor], 20 seconds by
      *   default.
-     * @param onProgress for example to show "Trying again (2)". Called on a background thread.
+     * @param onProgress for example to show "Trying again (2)"
      * @throws IllegalArgumentException if [text] is empty or too long
      */
     public suspend fun send(
@@ -166,14 +185,16 @@ public class NoctuleClient internal constructor(
         waitForReply: Boolean = true,
         tryFor: Duration? = null,
         onProgress: (SendProgress) -> Unit = {},
-    ): SendResult = texts.send(text, waitForReply, tryFor ?: messageConfig.tryFor, onProgress)
+    ): SendResult = whileOpen {
+        reportingTo(onProgress) { report -> texts.send(text, waitForReply, tryFor ?: messageConfig.tryFor, report) }
+    }
 
     /**
      * Texts heard from nearby phones, each delivered once. Replies to the senders by itself. The
      * microphone stays open until collection is cancelled. Only one collection at a time, and not
      * together with [listen], [listenForChallenges], [rollCall] or [admitCrowd].
      */
-    public fun messages(): Flow<String> = listening.resuming(texts.messages())
+    public fun messages(): Flow<String> = untilClosed { listening.resuming(texts.messages()) }
 
     /**
      * Sends one signed token over near-ultrasonic sound and waits for a signed acoustic ACK, repeating
@@ -187,7 +208,7 @@ public class NoctuleClient internal constructor(
         ackMode: AckMode = AckMode.AcousticOffline(),
         sessionConfig: SessionConfig = SessionConfig(),
         onState: ((SessionState) -> Unit)? = null,
-    ): SessionState {
+    ): SessionState.Terminal = whileOpen {
         val signer = TokenSigner(key)
         val session = SenderSession(
             modem = modem,
@@ -199,9 +220,7 @@ public class NoctuleClient internal constructor(
             dispatcher = dispatcher,
         )
         val token = signer.newToken()
-        if (onState == null) {
-            return session.send(token, ackMode = ackMode, profile = profile)
-        }
+        if (onState == null) return@whileOpen session.send(token, ackMode = ackMode, profile = profile)
         var lastState: SessionState? = null
         val emitState: (SessionState) -> Unit = { state ->
             if (state != lastState) {
@@ -209,13 +228,11 @@ public class NoctuleClient internal constructor(
                 onState(state)
             }
         }
-        return coroutineScope {
-            val stateJob = launch(start = CoroutineStart.UNDISPATCHED) { session.state.collect(emitState) }
-            try {
-                session.send(token, ackMode = ackMode, profile = profile).also(emitState)
-            } finally {
-                stateJob.cancel()
-            }
+        val stateJob = launch(start = CoroutineStart.UNDISPATCHED) { session.state.collect(emitState) }
+        try {
+            session.send(token, ackMode = ackMode, profile = profile).also(emitState)
+        } finally {
+            stateJob.cancel()
         }
     }
 
@@ -224,7 +241,7 @@ public class NoctuleClient internal constructor(
         key: TokenKey,
         profile: ModemProfile = ModemProfile.DEFAULT,
         sessionConfig: SessionConfig = SessionConfig(),
-    ): SessionState = sendToken(
+    ): SessionState.Terminal = sendToken(
         key = key,
         profile = profile,
         ackMode = AckMode.None,
@@ -237,7 +254,7 @@ public class NoctuleClient internal constructor(
         key: TokenKey,
         profile: ModemProfile = ModemProfile.DEFAULT,
         config: ChallengeSenderConfig = ChallengeSenderConfig(domainId = domainId),
-    ): ChallengeOutcome {
+    ): ChallengeOutcome = whileOpen {
         val signer = TokenSigner(key)
         val session = ChallengeSenderSession(
             modem = modem,
@@ -249,7 +266,7 @@ public class NoctuleClient internal constructor(
             clock = clock,
             dispatcher = dispatcher,
         )
-        return session.respond(profile)
+        session.respond(profile)
     }
 
     /**
@@ -355,10 +372,12 @@ public class NoctuleClient internal constructor(
         waitFor: Duration = 2.minutes,
         profile: ModemProfile = ModemProfile.DEFAULT,
         onState: (SessionState) -> Unit = {},
-    ): SessionState.Terminal {
+    ): SessionState.Terminal = whileOpen {
         val signer = TokenSigner(key)
         val session = CallSession(modem, port, signer, clock = clock, dispatcher = dispatcher)
-        return session.answer(key.domainId, key.subjectId, waitFor, profile, onState, signer::newToken)
+        reportingTo(onState) { report ->
+            session.answer(key.domainId, key.subjectId, waitFor, profile, report, signer::newToken)
+        }
     }
 
     private fun gate(verifier: TokenVerifier, domainId: Int, profile: ModemProfile) = GateSession(
@@ -377,20 +396,79 @@ public class NoctuleClient internal constructor(
         purpose: TokenPurpose,
         config: VerifierConfig,
         events: (TokenVerifier) -> Flow<T>,
-    ): Flow<T> = flow {
-        TokenVerifier(keys = keys, store = replayStore, purpose = purpose, config = config).use { verifier ->
-            emitAll(events(verifier))
+    ): Flow<T> = untilClosed {
+        flow {
+            TokenVerifier(keys = keys, store = replayStore, purpose = purpose, config = config).use { verifier ->
+                emitAll(events(verifier))
+            }
         }
     }
 
-    /** Removes expired records from the local replay ledger (or all records with the default). */
-    public suspend fun pruneReplayStore(expiredBeforeEpochSeconds: Long = Long.MAX_VALUE): Int =
-        replayStore.prune(expiredBeforeEpochSeconds)
+    /** Runs [block], and cancels it if the client is closed meanwhile. */
+    private suspend fun <T> whileOpen(block: suspend CoroutineScope.() -> T): T {
+        checkOpen()
+        return coroutineScope {
+            val scope = this
+            val closing = launch(start = CoroutineStart.UNDISPATCHED) {
+                open.join()
+                scope.cancel(CLOSED)
+            }
+            try {
+                block()
+            } catch (e: Exception) {
+                // Work that was still using the database or modem may fail in its own way first.
+                if (!open.isActive && e !is CancellationException) throw CancellationException(CLOSED, e)
+                throw e
+            } finally {
+                closing.cancel()
+            }
+        }
+    }
 
-    /** Releases the modem, audio port, and replay database owned by this client. */
-    override fun close(): Unit = closeOwnedResources()
+    /** The flow of [events], which ends by itself when the client is closed. */
+    private fun <T> untilClosed(events: () -> Flow<T>): Flow<T> = flow {
+        checkOpen()
+        try {
+            whileOpen { emitAll(events()) }
+        } catch (e: CancellationException) {
+            // The collector was cancelled, or wants no more. Only our own cancellation ends quietly.
+            currentCoroutineContext().ensureActive()
+            if (open.isActive) throw e
+        }
+    }
+
+    private fun checkOpen() = check(open.isActive) { CLOSED }
+
+    /** Passes reports that [block] makes on a background thread to [callback], in order, in the caller's context. */
+    private suspend fun <R, T> reportingTo(callback: (R) -> Unit, block: suspend ((R) -> Unit) -> T): T = coroutineScope {
+        val reports = Channel<R>(Channel.UNLIMITED)
+        launch { for (report in reports) callback(report) }
+        try {
+            block { reports.trySend(it) }
+        } finally {
+            reports.close()
+        }
+    }
+
+    /**
+     * Forgets redemptions that expired before a time in Unix seconds, and returns how many. Tickets that are
+     * still valid stay spent. Listening already does this once an hour, a day after they expire.
+     */
+    public suspend fun pruneReplayStore(
+        expiredBeforeEpochSeconds: Long = System.currentTimeMillis() / 1000,
+    ): Int = replayStore.prune(expiredBeforeEpochSeconds)
+
+    /**
+     * Turns off the microphone and speaker, and closes the replay database. Flows end, and a call that is
+     * still running is cancelled. Afterwards the client cannot be used again. Closing twice does nothing.
+     */
+    override fun close() {
+        if (open.complete()) closeOwnedResources()
+    }
 
     public companion object {
+        private const val CLOSED = "NoctuleClient is closed"
+
         /** The longest text [send] accepts, in bytes of UTF-8. */
         public const val MAX_TEXT_BYTES: Int = MessageSession.MAX_TEXT_BYTES
     }
