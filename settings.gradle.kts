@@ -22,4 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "sonic-sdk"
 
-include(":sonic-core", ":sonic-modem-ggwave", ":sonic-audio", ":sonic-auth", ":sonic-android", ":sonic-demo")
+include(":sonic-core", ":sonic-modem-ggwave", ":sonic-audio", ":sonic-auth", ":sonic-android", ":sonic-demo", ":sonic-eeko")

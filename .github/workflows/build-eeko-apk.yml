@@ -1,0 +1,95 @@
+name: Build Eeko APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sonic-eeko/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - ".github/workflows/build-eeko-apk.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "sonic-eeko/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - ".github/workflows/build-eeko-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eeko-apk-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build sonic-eeko APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK components
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" --install \
+            "platforms;android-36" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358"
+
+      # JitPack builds a commit the first time someone asks for it, which outlasts Gradle's timeout.
+      - name: Wait for JitPack to build the SDK
+        run: |
+          version=$(grep -oP 'sonic-android:\K[0-9a-zA-Z.-]+' sonic-eeko/build.gradle.kts)
+          pom="https://jitpack.io/com/github/aman0-007/sonic-sdk/sonic-android/$version/sonic-android-$version.pom"
+          for attempt in $(seq 40); do
+            if curl -sfL --max-time 60 -o /dev/null "$pom"; then exit 0; fi
+            sleep 20
+          done
+          curl -sL "https://jitpack.io/com/github/aman0-007/sonic-sdk/$version/build.log" | tail -40
+          exit 1
+
+      - name: Test, lint and build debug & release APKs
+        run: |
+          ./gradlew \
+            :sonic-eeko:testDebugUnitTest \
+            :sonic-eeko:lintDebug \
+            :sonic-eeko:assembleDebugAndroidTest \
+            :sonic-eeko:assembleDebug \
+            :sonic-eeko:assembleRelease \
+            --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonic-eeko-debug-apk
+          path: sonic-eeko/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonic-eeko-release-apk
+          path: sonic-eeko/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload lint reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonic-eeko-lint-reports
+          path: |
+            sonic-eeko/build/reports/lint-results-*.html
+            sonic-eeko/build/reports/lint-results-*.txt

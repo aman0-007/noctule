@@ -11,8 +11,12 @@ See also the [wire format](docs/WIRE_FORMAT.md).
 | `sonic-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, redemption policies and the replay ledger. |
 | `sonic-android` | Android library (optional) | High-level `SonicClient` wrapper wiring all four modules into a simple API. |
 | `sonic-demo` | Android app | Small Kotlin test APK (`dev.sonicsdk.demo`) for testing between two phones. |
+| `sonic-eeko` | Android app | [Eeko](sonic-eeko/README.md): type a text, and two cartoon bats show every step of its trip by sound. |
 
 ## Using in your Android app
+
+> **v0.1.0 has a playback bug:** it never uses its preferred playback mode, and `RoutePolicy.ForceSpeaker` can stall.
+> Until the next release, use commit `46bd2205dc` in place of `v0.1.0`.
 
 ### Via JitPack (recommended — no token required)
 
@@ -85,7 +89,7 @@ maven {
    ```
    *(This also triggers `.github/workflows/publish.yml` to publish to GitHub Packages.)*
 2. Open https://jitpack.io, enter `aman0-007/sonic-sdk`, click **Look up**, and click **Get it** next to the tag.
-3. Build configuration lives in `jitpack.yml` (OpenJDK 21, Android SDK 36, NDK `28.2.13676358`, CMake `3.22.1`; excludes `:sonic-demo`).
+3. Build configuration lives in `jitpack.yml` (OpenJDK 21, Android SDK 36, NDK `28.2.13676358`, CMake `3.22.1`; excludes the two apps).
 4. Optional: add a GitHub webhook to `https://jitpack.io/api/webhooks` (`application/json`) to build snapshots on push.
 
 To test publishing locally from this repo:

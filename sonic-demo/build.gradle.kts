@@ -42,5 +42,5 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:sonic-android:v0.1.0")
+    implementation("com.github.aman0-007.sonic-sdk:sonic-android:46bd2205dc")
 }

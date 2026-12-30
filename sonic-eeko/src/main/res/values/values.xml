@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Eeko</string>
+    <color name="dusk">#FFB26B</color>
+    <style name="Eeko" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/dusk</item>
+    </style>
+</resources>
