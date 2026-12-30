@@ -19,6 +19,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.test.currentTime
 
 class MessageSessionTest {
     private class Phone(
@@ -107,10 +109,15 @@ class MessageSessionTest {
     }
 
     @Test
-    fun `without a listener the sender tries twice and reports no reply`() = simulate { world ->
+    fun `without a listener the sender keeps trying until its time is up`() = simulate { world ->
         val a = world.phone(1)
-        assertEquals(SendResult.NoReply, a.session.send("anyone?"))
-        assertEquals(2, world.air.bursts.size)
+        for ((limit, tries) in listOf(1 to 1..1, 20 to 3..4, 60 to 10..13)) {
+            val from = currentTime
+            val before = world.air.bursts.size
+            assertEquals(SendResult.NoReply, a.session.send("anyone?", tryFor = limit.seconds))
+            assertTrue(world.air.bursts.size - before in tries, "$limit s: ${world.air.bursts.size - before} tries")
+            if (limit > 1) assertTrue(currentTime - from <= limit * 1000 + 100, "took ${currentTime - from} ms")
+        }
         a.assertReleased()
     }
 
@@ -121,6 +128,35 @@ class MessageSessionTest {
         delay(5_000)
         assertTrue(crowd.all { it.heard == listOf("all aboard") })
         assertEquals(1, world.air.bursts.size)
+    }
+
+    @Test
+    fun `a listener that arrives late still gets the message once`() = simulate { world ->
+        val b = world.phone(2)
+        backgroundScope.launch { delay(9_000); b.listen() }
+        assertEquals(SendResult.Delivered, world.phone(1).session.send("wait for me"))
+        delay(5_000)
+        assertEquals(listOf("wait for me"), b.heard)
+    }
+
+    @Test
+    fun `half a message is never shown and is sent again in full`() = simulate { world ->
+        val b = world.phone(2)
+        b.listen()
+        world.air.channel = { index, pcm ->
+            if (index < 2) pcm.also { it.fill(0f, if (index == 0) pcm.size / 2 else 0, if (index == 0) pcm.size else pcm.size / 2) }
+            else pcm
+        }
+        assertEquals(SendResult.Delivered, world.phone(1).session.send("all of it, all thirty-six bytes!"))
+        assertEquals(listOf("all of it, all thirty-six bytes!"), b.heard)
+        assertEquals(4, world.air.bursts.size)
+    }
+
+    @Test
+    fun `a send waits out noise that ends in time`() = simulate { world ->
+        world.air.noiseMs += 0L..10_000L
+        world.phone(2).listen()
+        assertEquals(SendResult.Delivered, world.phone(1).session.send("x"))
     }
 
     @Test

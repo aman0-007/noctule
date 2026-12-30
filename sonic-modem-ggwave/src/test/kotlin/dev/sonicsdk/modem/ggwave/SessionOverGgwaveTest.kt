@@ -33,6 +33,8 @@ import org.junit.Test
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.time.Duration.Companion.seconds
 
 /** The real session state machines talking through real ggwave audio, in virtual time. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,7 +45,9 @@ class SessionOverGgwaveTest {
         val bursts = mutableListOf<Burst>()
     }
 
-    private class Port(private val room: Room) : PcmPort {
+    private class Port(private val room: Room, private val damage: (Int, FloatArray) -> Unit = { _, _ -> }) : PcmPort {
+        private var played = 0
+
         override val input: Flow<PcmChunk> = flow {
             var startMs = room.scheduler.currentTime
             while (true) {
@@ -65,7 +69,8 @@ class SessionOverGgwaveTest {
         }
 
         override suspend fun play(pcm: FloatArray) {
-            room.bursts += Burst(this, (room.scheduler.currentTime + OUTPUT_LATENCY_MS) * 48, pcm)
+            val sound = pcm.copyOf().also { damage(played++, it) }
+            room.bursts += Burst(this, (room.scheduler.currentTime + OUTPUT_LATENCY_MS) * 48, sound)
             delay(OUTPUT_LATENCY_MS + pcm.size / 48L)
         }
 
@@ -95,7 +100,7 @@ class SessionOverGgwaveTest {
             val clock = MonotonicClock { testScheduler.currentTime * 1_000_000 }
             val dispatcher = StandardTestDispatcher(testScheduler)
             val modem = GgwaveModem()
-            val config = MessageConfig(channel = 7, profile = profile, maxAttempts = 1)
+            val config = MessageConfig(channel = 7, profile = profile, tryFor = 1.seconds)
             val heard = List(2) { mutableListOf<String>() }
             val phones = List(2) { MessageSession(modem, Port(room), Sensor, config, clock, Random(seed + it), dispatcher) }
             for (i in 0..1) backgroundScope.launch { phones[i].messages().collect { heard[i] += it } }
@@ -104,6 +109,49 @@ class SessionOverGgwaveTest {
             assertEquals(SendResult.Delivered, phones[0].send("Hello"), "$profile")
             assertEquals(SendResult.Delivered, phones[1].send("A longer text 36 bytes of it, नम"), "$profile")
             assertEquals(listOf(listOf("A longer text 36 bytes of it, नम"), listOf("Hello")), heard, "$profile")
+        }
+    }
+
+    @Test
+    fun aHalfHeardTextIsNeverShownAndIsSentAgain() {
+        // Lose the first half, the second half, or the middle of the first attempt.
+        for ((from, to) in listOf(0.0 to 0.5, 0.5 to 1.0, 0.25 to 0.75)) for (text in listOf("Hello", "x".repeat(36))) runTest {
+            val room = Room(testScheduler)
+            val clock = MonotonicClock { testScheduler.currentTime * 1_000_000 }
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val modem = GgwaveModem()
+            val heard = mutableListOf<String>()
+            val listener = MessageSession(modem, Port(room), Sensor, clock = clock, dispatcher = dispatcher)
+            backgroundScope.launch { listener.messages().collect { heard += it } }
+            val port = Port(room) { index, pcm ->
+                if (index == 0) pcm.fill(0f, (pcm.size * from).toInt(), (pcm.size * to).toInt())
+            }
+            val sender = MessageSession(modem, port, Sensor, clock = clock, random = Random(1), dispatcher = dispatcher)
+
+            assertEquals(SendResult.Delivered, sender.send(text), "lost $from to $to")
+            assertEquals(listOf(text), heard, "lost $from to $to")
+            assertEquals(3, room.bursts.size, "two attempts and one reply")
+        }
+    }
+
+    @Test
+    fun repliesThatDrownEachOtherOutAreShiftedOnTheNextAttempt() {
+        for (seed in 1..20) runTest {
+            val room = Room(testScheduler)
+            val clock = MonotonicClock { testScheduler.currentTime * 1_000_000 }
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val modem = GgwaveModem()
+            repeat(2) { i ->
+                // Silence both first replies, as if they had collided.
+                val port = Port(room) { index, pcm -> if (index == 0) pcm.fill(0f) }
+                val listener = MessageSession(modem, port, Sensor, clock = clock, random = Random(seed * 10 + i), dispatcher = dispatcher)
+                backgroundScope.launch { listener.messages().collect {} }
+            }
+            val sender = MessageSession(modem, Port(room), Sensor, clock = clock, random = Random(seed), dispatcher = dispatcher)
+            assertEquals(SendResult.Delivered, sender.send("Hello"))
+            val starts = room.bursts.filter { it.pcm.size < 48_000 }.map { it.startSample }
+            assertEquals(starts[0], starts[1])
+            assertNotEquals(starts[2], starts[3])
         }
     }
 

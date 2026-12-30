@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
 
 /** Configuration for [SonicClient]. */
 public data class SonicConfig(
@@ -128,7 +129,8 @@ public class SonicClient internal constructor(
     public fun preflight(): AudioProblem? = preflightCheck()
 
     /**
-     * Plays a short text for nearby phones that collect [messages], and waits for one to reply.
+     * Plays a short text for nearby phones that collect [messages], repeating it until one replies or
+     * [tryFor] is over.
      * Works while this phone is collecting [messages] too.
      *
      * Texts are not encrypted or signed: anyone nearby can read or send them. For tickets, payments or
@@ -136,11 +138,15 @@ public class SonicClient internal constructor(
      *
      * @param text up to [MAX_TEXT_BYTES] bytes of UTF-8: 36 plain English letters, or about 12 Hindi ones
      * @param waitForReply pass false when many phones listen, because their replies would drown each
-     *   other out. The result is then [SendResult.Sent].
+     *   other out. The text is then played once and the result is [SendResult.Sent].
+     * @param tryFor how long to keep trying. Null uses [MessageConfig.tryFor], 20 seconds by default.
      * @throws IllegalArgumentException if [text] is empty or too long
      */
-    public suspend fun send(text: String, waitForReply: Boolean = true): SendResult =
-        texts.send(text, waitForReply)
+    public suspend fun send(
+        text: String,
+        waitForReply: Boolean = true,
+        tryFor: Duration? = null,
+    ): SendResult = if (tryFor == null) texts.send(text, waitForReply) else texts.send(text, waitForReply, tryFor)
 
     /**
      * Texts heard from nearby phones, each delivered once. Replies to the senders by itself. The

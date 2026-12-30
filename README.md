@@ -59,6 +59,18 @@ lifecycleScope.launch {
 A phone can do both at once. A text holds up to 36 bytes: 36 plain English letters, or about 12 Hindi ones.
 To reach many phones at once, use `send(text, waitForReply = false)`.
 
+`send` repeats the message until a phone replies or 20 seconds are over. Change that with
+`send(text, tryFor = 60.seconds)`. A half-heard message is never shown: the next repeat delivers it whole, once.
+
+Only one phone can talk at a time. In simulations of short texts sent to one listener at the same moment:
+
+| Phones sending together | Arrived within 20 s | Arrived within 60 s |
+|---|---|---|
+| 2 | 2 | 2 |
+| 5 | 4.3 | 5 |
+| 10 | 3.1 | 9.4 |
+| 20 | 1.5 | 6 |
+
 **Texts are not secret or signed.** Anyone nearby can read, send or replay one. For tickets and attendance, use
 [tokens](#tickets-and-attendance).
 

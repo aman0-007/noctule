@@ -96,6 +96,9 @@ Plain texts, with no MAC. Anyone nearby can read, send or replay one. `domainId`
 "Hi" on channel 1 with nonce `abcd`, asking for a reply, is
 `50000182abcd48690000000000000000000000000000e06f`. The reply starts with `58000163bb29221de55a`, then its CRC.
 
+The first reply starts `ackTurnaround` after the text. Replies to repeats start up to 80 ms later, at random, so that
+two listeners do not drown each other out every time.
+
 Receivers that only know tokens ignore these types, and text receivers ignore tokens.
 
 ## Token lifecycle at a validator
