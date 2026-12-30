@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Noctule, data over sound</title>
+<meta name="claude:search" content="Interactive website for Noctule, an open-source Android SDK that sends tickets, attendance and messages between phones by near-ultrasonic sound. Two cartoon bats act out every use case with real encoded sound: type a message, run a bus gate, a crowd, a roll call, a museum, or add noise and watch it retry. Bright flat colours, playful, like a science toy.">
+<meta name="description" content="Phones pass tickets, attendance and messages to each other by sound. No internet, no Bluetooth, no pairing. Try every use case live.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e2147">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="44" height="44">Noctule</a>
+  <nav aria-label="Sections">
+    <a href="#inside">How it works</a>
+    <a href="#places">Uses</a>
+    <a href="#trouble">Trouble</a>
+    <a href="#phone">Your phone</a>
+    <a href="#build">Build with it</a>
+  </nav>
+  <label class="sound">Sound
+    <select id="sound">
+      <option value="off">Off</option>
+      <option value="ears">Lowered, so you can hear it</option>
+      <option value="real">Real, nearly silent</option>
+    </select>
+  </label>
+  <canvas id="flight" aria-hidden="true"></canvas>
+</header>
+
+<main id="top">
+<section class="hero" style="--sky:var(--apricot)">
+  <div class="words">
+    <h1>Phones that talk like bats</h1>
+    <p>Noctule passes tickets, attendance and messages from phone to phone as sound, too high for most people to hear. No internet, no Bluetooth, no pairing.</p>
+  </div>
+  <div class="stage" id="hero"></div>
+  <div class="hill">
+    <p class="status" id="hero-status" role="status">Eep talks, Eeko listens. Type something and send it.</p>
+    <form id="say">
+      <input id="text" name="text" aria-label="Your message" value="Hi Eeko, dinner?" autocomplete="off" enterkeyhint="send">
+      <span id="room" aria-label="Bytes left">264</span>
+      <button class="main">Send</button>
+    </form>
+  </div>
+</section>
+
+<section class="band night" id="inside">
+  <div class="wide">
+    <h2>Inside your message</h2>
+    <p>This is the exact parcel for what is in the box above. Change the text and it changes too.</p>
+    <div class="steps">
+      <article style="--sky:var(--butter)">
+        <h3>Letters become numbers</h3>
+        <div class="tiles" id="tiles"></div>
+        <p>Phones only understand numbers. Emoji and Hindi letters take several.</p>
+        <canvas class="portrait" data-bat="eep" data-mood="busy" aria-hidden="true"></canvas>
+      </article>
+      <article style="--sky:var(--sky-blue)">
+        <h3>Numbers go in a parcel</h3>
+        <div class="parcel" id="parcel" role="img" aria-label="The bytes of the parcel"></div>
+        <p class="key"><i style="--c:var(--night)"></i>label <i style="--c:var(--ember)"></i>message number <i style="--c:var(--moon)"></i>your words <i style="--c:var(--teal)"></i>damage check</p>
+        <p id="parcel-line"></p>
+        <canvas class="portrait" data-bat="eeko" aria-hidden="true"></canvas>
+      </article>
+      <article style="--sky:var(--lilac)">
+        <h3>The parcel becomes notes</h3>
+        <canvas id="notes" role="img" aria-label="The notes of your message"></canvas>
+        <p id="notes-line"></p>
+        <button id="hear-notes">Hear it, lowered</button>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="places">
+  <div class="tabs" role="tablist" aria-label="Places to use Noctule"></div>
+  <div class="place" role="tabpanel" id="place" tabindex="-1">
+    <div class="words"><h2></h2><p></p></div>
+    <div class="stage"></div>
+    <div class="hill">
+      <p class="status" role="status"></p>
+      <div class="buttons"></div>
+      <div class="chips"></div>
+      <p class="code">In your app: <code></code></p>
+    </div>
+  </div>
+</section>
+
+<section class="trouble" id="trouble" style="--sky:var(--mint)">
+  <div class="words">
+    <h2>Now make it hard for them</h2>
+    <p>Turn things up and send. The sound really is mixed with your noise and echoes before Eeko tries to read it.</p>
+  </div>
+  <div class="stage" id="lab"></div>
+  <div class="hill">
+    <p class="status" id="lab-status" role="status">Eep repeats until someone answers: louder each time, then slower and clearer.</p>
+    <div class="buttons"><button class="main" id="lab-send">Send “Meet at 6”</button></div>
+    <ol class="tries" id="tries" aria-label="Tries"></ol>
+    <div class="sliders">
+      <label>Noise <output id="noise-out">busy street</output><input type="range" id="noise" min="0" max="100" value="62"></label>
+      <label>Echo <output id="echo-out">small room</output><input type="range" id="echo" min="0" max="100" value="20"></label>
+      <label class="switch"><input type="checkbox" id="phonecall"><span></span>Eeko gets a phone call</label>
+      <label class="switch"><input type="checkbox" id="headphones"><span></span>Eep wears headphones</label>
+    </div>
+  </div>
+</section>
+
+<section class="band moon" id="phone">
+  <div class="wide">
+    <h2>Try it with your phone</h2>
+    <p>Install the Noctule app, and this page can talk to it through your speaker and microphone. Turn the volume up and hold the phone about 30 cm away.</p>
+    <div class="pair">
+      <article style="--sky:var(--apricot)">
+        <canvas class="portrait" data-bat="eep" aria-hidden="true"></canvas>
+        <h3>From this page to the app</h3>
+        <ol><li>In the app, open <b>Listen</b> and tap <b>Start listening</b>.</li><li>Write something here and press Send.</li></ol>
+        <form id="to-phone"><input id="phone-text" aria-label="Message for the app" value="Hello from the web" autocomplete="off" enterkeyhint="send"><button class="dark">Send</button></form>
+        <p class="status" id="to-status" role="status">Ready.</p>
+      </article>
+      <article style="--sky:var(--sky-blue)">
+        <canvas class="portrait" data-bat="eeko" aria-hidden="true"></canvas>
+        <h3>From the app to this page</h3>
+        <ol><li>Press Start listening here and allow the microphone.</li><li>In the app, open <b>Talk</b>, write something and send it.</li></ol>
+        <button class="dark" id="from-phone">Start listening</button>
+        <div class="level" aria-hidden="true"><i id="level"></i></div>
+        <p class="status" id="from-status" role="status">Not listening.</p>
+        <ul id="heard" aria-label="Messages heard"></ul>
+      </article>
+    </div>
+    <p class="small">Get the app from the newest <a href="https://github.com/aman0-007/noctule/actions/workflows/build-eeko-apk.yml">Noctule app build</a> on GitHub (you need to sign in). Some laptop speakers and Bluetooth speakers cannot play notes this high.</p>
+  </div>
+</section>
+
+<section class="band night" id="build">
+  <div class="wide">
+    <h2>Put it in your own app</h2>
+    <p>Noctule is open for everyone to read on GitHub. It needs Android 8 or newer on both phones.</p>
+    <div class="snippets">
+      <div class="pick" role="tablist" aria-label="Code examples"></div>
+      <div class="listing"><button id="copy">Copy</button><pre tabindex="0"><code id="snippet"></code></pre></div>
+    </div>
+    <div class="facts">
+      <article><h3>What it is good at</h3><ul>
+        <li>Works with no network at all, on both sides</li>
+        <li>Works only when phones are close, in the same room</li>
+        <li>Tickets, passes and answers are signed</li>
+        <li>Says what to fix: headphones, muted, no microphone</li></ul></article>
+      <article><h3>What to know first</h3><ul>
+        <li>Texts are not secret or signed. Use tickets for anything important</li>
+        <li>Sound can be passed on by a live call, so it proves nearness only roughly</li>
+        <li>Range and noise are measured in simulations so far, not yet on many real phones</li>
+        <li>There is no licence yet, so ask before using it in a product</li></ul></article>
+    </div>
+    <p class="links"><a class="button main" href="https://github.com/aman0-007/noctule">Open on GitHub</a> <a class="button" href="https://github.com/aman0-007/noctule/blob/main/docs/WIRE_FORMAT.md">Read the sound format</a></p>
+  </div>
+</section>
+</main>
+
+<footer style="--sky:var(--rose)">
+  <div class="stage" id="goodnight"></div>
+  <div class="hill"><p>Eep, Eeko and the colony say good night. A noctule is a real bat, whose calls are near the top of what people can hear.</p><p class="small">Sound engine: ggwave by Georgi Gerganov, MIT licence. Font: Baloo 2, SIL Open Font License.</p></div>
+</footer>
+<noscript><p class="small">This page is made of live examples, so it needs JavaScript.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

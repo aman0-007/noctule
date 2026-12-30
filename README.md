@@ -100,6 +100,7 @@ If a phone call or another app takes the microphone, listening waits and goes on
 | `noctule-android` | Android library (optional) | High-level `NoctuleClient` wrapper wiring all four modules into a simple API. |
 | `noctule-demo` | Android app | Small Kotlin test APK (`io.github.aman0007.noctule.demo`) for testing between two phones. |
 | `noctule-eeko` | Android app | [The Noctule app](noctule-eeko/README.md): texts, tickets, crowds and roll calls, shown by two cartoon bats. Uses the modules without `NoctuleClient`. |
+| `website` | Website | [Every use case, live](website/README.md), with the same bats and the same modem. It can also talk to the app. |
 
 ## Using in your Android app
 
