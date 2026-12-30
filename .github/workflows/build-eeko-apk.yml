@@ -1,21 +1,16 @@
 name: Build Eeko APK
 
+# Only when the app itself changes. Run it by hand to build the app for any other reason.
 on:
   push:
     branches: [main]
     paths:
       - "noctule-eeko/**"
-      - "gradle/**"
-      - "build.gradle.kts"
-      - "settings.gradle.kts"
       - ".github/workflows/build-eeko-apk.yml"
   pull_request:
     branches: [main]
     paths:
       - "noctule-eeko/**"
-      - "gradle/**"
-      - "build.gradle.kts"
-      - "settings.gradle.kts"
       - ".github/workflows/build-eeko-apk.yml"
   workflow_dispatch:
 

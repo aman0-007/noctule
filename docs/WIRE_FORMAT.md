@@ -18,8 +18,11 @@ MACs.
 | TEXT | 4 | 24 | `info(1) nonce(2) text(16)` |
 | TEXT_LONG | 5 | 44 | `info(1) nonce(2) text(36)` |
 | TEXT_ACK | 6 | 12 | `digest(7)` |
+| CALL | 7 | 12 | `turns(1) subjectId(6)` |
+| HELLO | 8 | 12 | `zero(1) subjectId(6)` |
+| TEXT_PART | 9 | 44 | `info(1) nonce(2) position(1) bytes(35)` |
 
-Type codes 0 and 7-15 are reserved.
+Type codes 0 and 10-15 are reserved.
 
 ACK status: 1 verified, 2 already redeemed, 3 expired, 4 denied. Receivers ignore unknown codes.
 
@@ -101,12 +104,33 @@ two listeners do not drown each other out every time.
 
 Receivers that only know tokens ignore these types, and text receivers ignore tokens.
 
+A text over 36 bytes goes out as 2 to 8 `TEXT_PART` frames, each repeated until it is answered with its own
+`TEXT_ACK`. All parts share the nonce. The top half of
+`position` is the part's index, from 0, and the bottom half the number of parts. Listeners join
+the bytes and show the text only when every part has arrived.
+
+## Calling phones one by one
+
+`CALL` and `HELLO` are not signed. They only decide who speaks next: admission still needs a signed `TOKEN`.
+
+```
+Gate  --- CALL turns=4 ----------> everyone who waits
+Phone --- HELLO subject=A -------> gate      in turn 0, 1, 2 or 3, picked at random
+Gate  --- CALL turns=0 subject=A-> A alone
+A     --- TOKEN -----------------> gate
+Gate  --- ACK -------------------> A
+```
+
+A turn lasts the airtime of a 12-byte frame plus 150 ms, and the first one starts `ackTurnaround` after the call.
+The gate offers 4 to 32 turns, more when the last ones were busy. A roll call skips the first two steps, because
+the gate already knows the names.
+
 ## Token lifecycle at a validator
 
 | When the token arrives | Answer |
 |---|---|
 | First time, within one bucket of the validator's clock | `VERIFIED` |
-| Again within `ResponderConfig.duplicateWindow` (20 s) | The first ACK again, from memory |
+| Again within `ResponderConfig.duplicateWindow` (60 s) | The first ACK again, from memory |
 | Again later, up to about an hour from its bucket | `ALREADY_REDEEMED` |
 | Never redeemed, and outside the allowed skew by up to about an hour | `EXPIRED` |
 | Older than that, or a wrong MAC | Silence |
@@ -122,8 +146,7 @@ The duplicate window comes before the ledger and matches whole tokens. So the sa
 lost ACK gets its `VERIFIED` ACK again under both policies, while under `SingleUse` a new token for the same
 ticket gets `ALREADY_REDEEMED` at once.
 
-20 s is longer than the slowest retries with default settings: two rounds of a 2 s ACK window, up to 5 s of
-waiting for a free channel and a burst of up to 2.1 s, or 18.2 s.
+60 s is much longer than a sender keeps trying with default settings, which is 20 s.
 
 ## Limits of the MACs
 
@@ -138,6 +161,9 @@ The [README](../README.md#security-what-the-app-must-handle) says what an app sh
 Both ends must use the same values (`LinkTiming`). Backoff is tuned separately in `SessionConfig`.
 
 `selfEchoTail (120 ms) <= ackTurnaround (200 ms) < idleGuard (300 ms)`
+
+A sender repeats until it is answered or its time is over. Each repeat is louder, and from the third one every
+other repeat uses the slower `ROBUST` profile. Listeners hear both and answer in the profile they heard.
 
 `ackTurnaround` runs from when the modem delivers a token, so a modem must not deliver a payload before
 its burst has ended. Raw `ggwave` does, by up to 94 ms; `noctule-modem-ggwave` corrects for it.

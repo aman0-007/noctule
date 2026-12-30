@@ -1,5 +1,6 @@
 <p align="center">
-  <img src="docs/brand/icon.svg" alt="Noctule icon: a wax seal with a bat on it" width="112">
+  <img src="docs/brand/logo-red-animated.svg" alt="Noctule logo in red: a bat on a wax seal, its wavy edge turning" width="120">
+  <img src="docs/brand/logo-blue-animated.svg" alt="Noctule logo in blue" width="120">
 </p>
 
 <h1 align="center">Noctule</h1>
@@ -8,7 +9,15 @@
   <img src="docs/brand/banner.png" alt="Eep, an orange bat, sends musical notes to Eeko, a teal bat with big ears" width="100%">
 </p>
 
+<p align="center">
+  <img src="docs/brand/eep.svg" alt="Eep, the orange bat who talks" width="180">
+  <img src="docs/brand/eeko.svg" alt="Eeko, the teal bat who listens" width="180">
+</p>
+
 <p align="center"><strong>Eep</strong> talks, <strong>Eeko</strong> listens. <a href="noctule-eeko/README.md">Watch them pass a message between two phones.</a></p>
+
+Named after the [noctule](https://en.wikipedia.org/wiki/Common_noctule), a bat whose calls are near the top of
+human hearing, like the sound this SDK uses. All logos and bats are in [docs/brand](docs/brand).
 
 Offline proximity verification between Android phones over near-ultrasonic sound. Work in progress: a first
 test between two real phones worked, but range, noise and different phone models have not been measured.
@@ -47,7 +56,7 @@ lifecycleScope.launch {
 
 // Send one
 lifecycleScope.launch {
-    when (noctule.send("Hello")) {
+    when (noctule.send("Hello", onProgress = { if (it.attempt > 1) show("Trying again (${it.attempt})") })) {
         SendResult.Delivered -> show("Someone heard it")
         SendResult.NoReply -> show("Nobody replied")
         SendResult.ChannelBusy -> show("Too noisy, try again")
@@ -56,11 +65,13 @@ lifecycleScope.launch {
 }
 ```
 
-A phone can do both at once. A text holds up to 36 bytes: 36 plain English letters, or about 12 Hindi ones.
+A phone can do both at once. A text holds up to 280 bytes: 280 plain English letters, or about 90 Hindi ones.
+Texts over 36 bytes are sent in parts, which takes about 4 seconds for each 35 bytes.
 To reach many phones at once, use `send(text, waitForReply = false)`.
 
 `send` repeats the message until a phone replies or 20 seconds are over. Change that with
-`send(text, tryFor = 60.seconds)`. A half-heard message is never shown: the next repeat delivers it whole, once.
+`send(text, tryFor = 60.seconds)`. It starts at half volume, gets louder with each try, and mixes in a slower,
+sturdier mode from the third try. Tickets repeat in the same way. A half-heard message is never shown: the next repeat delivers it whole, once.
 
 Only one phone can talk at a time. In simulations of short texts sent to one listener at the same moment:
 
@@ -70,6 +81,12 @@ Only one phone can talk at a time. In simulations of short texts sent to one lis
 | 5 | 4.3 | 5 |
 | 10 | 3.1 | 9.4 |
 | 20 | 1.5 | 6 |
+
+That is why a crowd needs a gate that [calls phones one by one](#a-crowd-or-a-roll-call).
+
+**When something is wrong**, `noctule.preflight()?.advice` says what to do, such as "Disconnect your headphones".
+If a phone call or another app takes the microphone, listening waits and goes on by itself;
+`noctule.listeningInterruption` tells you while it waits.
 
 **Texts are not secret or signed.** Anyone nearby can read, send or replay one. For tickets and attendance, use
 [tokens](#tickets-and-attendance).
@@ -123,6 +140,30 @@ noctule.listen(keys = issuerKeyRing, domainId = 0x1234).collect { event ->
     // ResponderEvent.Accepted / Rejected / ...
 }
 ```
+
+#### A crowd or a roll call
+
+Phones that wait stay silent until they are called, so they do not talk over each other.
+
+```kotlin
+// Every student's or visitor's phone
+val result = noctule.waitForCall(tokenKey)
+
+// Teacher: call a list of people, and see who is there
+noctule.rollCall(issuerKeyRing, domainId = 0x1234, subjectIds = classList).collect { event ->
+    when (event) {
+        is RollCallEvent.Calling -> show("Calling ${event.subjectId}")
+        is RollCallEvent.Answered -> if (event.status == AckStatus.VERIFIED) markPresent(event.subjectId)
+        is RollCallEvent.Missing -> markAbsent(event.subjectId)
+    }
+}
+
+// Gate: admit whoever is waiting, without a list
+noctule.admitCrowd(issuerKeyRing, domainId = 0x1234).collect { event -> /* same events as listen */ }
+```
+
+In a simulation, a gate admitted 20 waiting phones in 2 minutes 26 seconds. A roll call takes about 3.5 seconds
+for each phone that is there.
 
 #### Pick only the module you need
 
