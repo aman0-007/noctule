@@ -2,7 +2,7 @@ name: Flutter and React Native
 
 on:
   push:
-    branches: [main, flutter-and-react-native]
+    branches: [main]
     paths: &paths
       - "flutter/**"
       - "react-native/**"
@@ -34,6 +34,25 @@ env:
     :noctule-modem-ggwave:publishToMavenLocal :noctule-android:publishToMavenLocal
 
 jobs:
+  published:
+    name: Published SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the SDK version that the packages name, with the bridge they need
+        run: |
+          versions=$(grep -ohE 'localVersion \?: "[^"]+"' flutter/android/build.gradle.kts react-native/android/build.gradle | sort -u | cut -d'"' -f2)
+          test "$(wc -w <<< "$versions")" = 1 || { echo "The packages name different versions: $versions"; exit 1; }
+          url="https://jitpack.io/com/github/aman0-007/noctule/noctule-android/$versions/noctule-android-$versions.aar"
+          # JitPack builds a version when it is first asked for, which takes a few minutes.
+          for attempt in $(seq 20); do
+            curl -sSfL --max-time 300 -o sdk.aar "$url" && break
+            sleep 30
+          done
+          unzip -p sdk.aar classes.jar > classes.jar
+          unzip -l classes.jar | grep bridge/NoctuleBridge.class
+
   flutter:
     name: Flutter
     runs-on: ubuntu-latest
