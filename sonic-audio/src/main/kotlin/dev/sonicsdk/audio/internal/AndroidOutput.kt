@@ -128,7 +128,8 @@ internal class AndroidBurstTrack(pcm: FloatArray, preferredDevice: AudioDeviceIn
             return Result.failure(IllegalStateException(e.message ?: e::class.java.simpleName))
         }
 
-        if (candidate.state != AudioTrack.STATE_INITIALIZED) {
+        // A static track is in STATE_NO_STATIC_DATA until its audio has been written.
+        if (candidate.state == AudioTrack.STATE_UNINITIALIZED) {
             val state = candidate.state
             candidate.release()
             return Result.failure(IllegalStateException("state=$state,bytes=$bufferBytes"))
@@ -140,9 +141,10 @@ internal class AndroidBurstTrack(pcm: FloatArray, preferredDevice: AudioDeviceIn
             } else {
                 candidate.write(padded, 0, padded.size, AudioTrack.WRITE_BLOCKING)
             }
-            if (written != padded.size) {
+            if (written != padded.size || candidate.state != AudioTrack.STATE_INITIALIZED) {
+                val state = candidate.state
                 candidate.release()
-                return Result.failure(IllegalStateException("wrote=$written/${padded.size}"))
+                return Result.failure(IllegalStateException("wrote=$written/${padded.size},state=$state"))
             }
         }
 
@@ -161,15 +163,16 @@ internal class AndroidBurstTrack(pcm: FloatArray, preferredDevice: AudioDeviceIn
     @Synchronized
     override fun start() {
         if (released) return
-        if (isStream) {
-            // Pre-fill the buffer without blocking so playback starts cleanly with zero underrun.
-            val written = writeChunkLocked(minOf(totalSamples, bufferFrames))
-            if (written > 0) streamOffset += written
-        }
         try {
             track.play()
         } catch (e: IllegalStateException) {
             throw AudioProblemException(AudioProblem.SpeakerUnavailable("AudioTrack could not start"), e)
+        }
+        if (isStream) {
+            // Choosing a device makes Android rebuild the track on its next use, and a write that triggers
+            // that is lost. So play first: a stream stays silent until its buffer has been filled anyway.
+            val written = writeChunkLocked(minOf(totalSamples, bufferFrames))
+            if (written > 0) streamOffset += written
         }
         if (isStream && streamOffset < totalSamples) {
             writerThread = Thread(::pumpStream, "sonic-audio-writer").apply {

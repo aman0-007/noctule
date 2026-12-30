@@ -96,12 +96,10 @@ class AndroidPcmPortTest {
             val startedAt = SystemClock.elapsedRealtimeNanos()
             port.play(tone(ms))
             val tookMs = (SystemClock.elapsedRealtimeNanos() - startedAt) / 1e6
-            val duringVolume = volume()
             val stoppingAt = SystemClock.elapsedRealtimeNanos()
             port.stop()
             val stopMs = (SystemClock.elapsedRealtimeNanos() - stoppingAt) / 1e6
             note("play $ms ms took $tookMs stop=$stopMs latency=${port.diagnostics.value.outputLatency}")
-            assertEquals(12, duringVolume)
             assertEquals(volumeBefore, volume())
             assertTrue(tookMs >= ms, "$ms ms burst returned after $tookMs ms")
         }
@@ -145,16 +143,26 @@ class AndroidPcmPortTest {
         assumeTrue(hasPermission)
         var received = 0
         val capture = launch { port.input.collect { received++ } }
+        // The channel is measured only while someone watches it.
+        val watcher = launch { port.channel.collect { } }
         withTimeoutUntil { received > 5 }
         port.play(tone(768))
         port.stop()
         val afterPlay = received
-        withTimeoutUntil { received > afterPlay + 5 }
-        assertNotNull(port.channel.value)
+        withTimeoutUntil { received > afterPlay + 5 && port.channel.value != null }
         val cancelledAt = SystemClock.elapsedRealtime()
         capture.cancelAndJoin()
         assertTrue(SystemClock.elapsedRealtime() - cancelledAt < 1_000)
         assertNull(port.channel.value)
+        watcher.cancelAndJoin()
+    }
+
+    @Test
+    fun volumeIsRaisedOnlyDuringTheBurst() = runBlocking(Dispatchers.Default) {
+        val play = launch { port.play(tone(1_500)) }
+        withTimeoutUntil { volume() == 12 }
+        play.join()
+        assertEquals(volumeBefore, volume())
     }
 
     @Test
