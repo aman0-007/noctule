@@ -14,6 +14,54 @@ Offline proximity verification between Android phones over near-ultrasonic sound
 test between two real phones worked, but range, noise and different phone models have not been measured.
 See also the [wire format](docs/WIRE_FORMAT.md).
 
+## Quick start
+
+Android 8 (API 26) or newer, on both phones.
+
+**1. Add JitPack and the SDK**
+
+```kotlin
+// settings.gradle.kts, inside dependencyResolutionManagement { repositories { ... } }
+maven { url = uri("https://jitpack.io") }
+
+// app/build.gradle.kts
+implementation("com.github.aman0-007.sonic-sdk:sonic-android:c422a09033")
+```
+
+**2. Ask for the microphone** (the SDK's manifest already declares `RECORD_AUDIO`)
+
+```kotlin
+val askForMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> /* start */ }
+askForMic.launch(Manifest.permission.RECORD_AUDIO)
+```
+
+**3. Talk and listen**
+
+```kotlin
+val sonic = SonicClient(context) // sonic.close() when done
+
+// Hear texts from nearby phones
+lifecycleScope.launch {
+    sonic.messages().collect { text -> show(text) }
+}
+
+// Send one
+lifecycleScope.launch {
+    when (sonic.send("Hello")) {
+        SendResult.Delivered -> show("Someone heard it")
+        SendResult.NoReply -> show("Nobody replied")
+        SendResult.ChannelBusy -> show("Too noisy, try again")
+        else -> show("Check the microphone and speaker")
+    }
+}
+```
+
+A phone can do both at once. A text holds up to 36 bytes: 36 plain English letters, or about 12 Hindi ones.
+To reach many phones at once, use `send(text, waitForReply = false)`.
+
+**Texts are not secret or signed.** Anyone nearby can read, send or replay one. For tickets and attendance, use
+[tokens](#tickets-and-attendance).
+
 | Module | Type | Status |
 |---|---|---|
 | `sonic-core` | Kotlin/JVM | Wire format, contracts and session state machines. |
@@ -27,7 +75,7 @@ See also the [wire format](docs/WIRE_FORMAT.md).
 ## Using in your Android app
 
 > **v0.1.0 has a playback bug:** it never uses its preferred playback mode, and `RoutePolicy.ForceSpeaker` can stall.
-> Until the next release, use commit `46bd2205dc` in place of `v0.1.0`.
+> It also has no `send` and `messages`. Until the next release, use commit `c422a09033` in place of `v0.1.0`.
 
 ### Via JitPack (recommended — no token required)
 
@@ -44,11 +92,11 @@ dependencyResolutionManagement {
 }
 ```
 
-#### Option 1: All-in-one (simplest)
+#### Tickets and attendance
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:sonic-android:v0.1.0")
+    implementation("com.github.aman0-007.sonic-sdk:sonic-android:c422a09033")
 }
 ```
 
@@ -64,16 +112,16 @@ sonic.listen(keys = issuerKeyRing, domainId = 0x1234).collect { event ->
 }
 ```
 
-#### Option 2: Pick only the module you need
+#### Pick only the module you need
 
 `sonic-audio`, `sonic-auth`, and `sonic-modem-ggwave` do not depend on each other — each depends only on `sonic-core`:
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:sonic-core:v0.1.0")         // JVM or Android, standalone
-    implementation("com.github.aman0-007.sonic-sdk:sonic-modem-ggwave:v0.1.0") // modem + sonic-core only
-    implementation("com.github.aman0-007.sonic-sdk:sonic-audio:v0.1.0")        // audio + sonic-core only
-    implementation("com.github.aman0-007.sonic-sdk:sonic-auth:v0.1.0")         // auth + replay DB + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-core:c422a09033")         // JVM or Android, standalone
+    implementation("com.github.aman0-007.sonic-sdk:sonic-modem-ggwave:c422a09033") // modem + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-audio:c422a09033")        // audio + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-auth:c422a09033")         // auth + replay DB + sonic-core only
 }
 ```
 

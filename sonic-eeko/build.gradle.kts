@@ -51,7 +51,7 @@ dependencies {
     if (providers.gradleProperty("localSdk").isPresent) {
         implementation(project(":sonic-android"))
     } else {
-        implementation("com.github.aman0-007.sonic-sdk:sonic-android:46bd2205dc")
+        implementation("com.github.aman0-007.sonic-sdk:sonic-android:c422a09033")
     }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
