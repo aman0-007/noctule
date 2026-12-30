@@ -23,6 +23,9 @@ Offline proximity verification between Android phones over near-ultrasonic sound
 test between two real phones worked, but range, noise and different phone models have not been measured.
 See also the [wire format](docs/WIRE_FORMAT.md).
 
+**Not using Kotlin?** There are packages for [Flutter](flutter/README.md) and
+[React Native](react-native/README.md), on Android phones. All three understand each other.
+
 ## Quick start
 
 Android 8 (API 26) or newer, on both phones.
@@ -103,6 +106,8 @@ If a phone call or another app takes the microphone, listening waits and goes on
 | `noctule-audio` | Android library, Kotlin only | Microphone, speaker, routing, volume and channel sensing. |
 | `noctule-auth` | Android library | HMAC tokens and ACKs, key derivation and rotation, redemption policies and the replay ledger. |
 | `noctule-android` | Android library (optional) | High-level `NoctuleClient` wrapper wiring all four modules into a simple API. |
+| [`flutter`](flutter/README.md) | Flutter package | The same calls as `NoctuleClient`, for Dart. |
+| [`react-native`](react-native/README.md) | React Native package | The same calls as `NoctuleClient`, for TypeScript. |
 | `noctule-demo` | Android app | Small Kotlin test APK (`io.github.aman0007.noctule.demo`) for testing between two phones. |
 | `noctule-eeko` | Android app | [The Noctule app](noctule-eeko/README.md): texts, tickets, crowds and roll calls, shown by two cartoon bats. Uses the modules without `NoctuleClient`. |
 | `website` | Website | [Every use case, live](website/README.md), with the same bats and the same modem, and the app to download. [Open it](https://aman0-007.github.io/noctule/). |

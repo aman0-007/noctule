@@ -1,0 +1,9 @@
+node_modules/
+# It would pin one build of the package from the folder above.
+package-lock.json
+build/
+.gradle/
+.kotlin/
+.cxx/
+local.properties
+!debug.keystore

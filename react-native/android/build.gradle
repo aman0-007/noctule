@@ -1,0 +1,34 @@
+apply plugin: "com.android.library"
+apply plugin: "com.facebook.react"
+
+// Set to test a version of the SDK from the local Maven repository instead of a published one.
+def localVersion = providers.gradleProperty("noctuleVersion").orNull
+
+rootProject.allprojects {
+  repositories {
+    if (localVersion != null) mavenLocal()
+    maven {
+      url = uri("https://jitpack.io")
+      content { includeGroup("com.github.aman0-007.noctule") }
+    }
+  }
+}
+
+android {
+  namespace = "io.github.aman0007.noctule.reactnative"
+  compileSdk = rootProject.ext.has("compileSdkVersion") ? rootProject.ext.compileSdkVersion : 36
+
+  defaultConfig {
+    minSdk = 26
+  }
+
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  implementation "com.github.aman0-007.noctule:noctule-android:${localVersion ?: "d8b3b0e372"}"
+}
