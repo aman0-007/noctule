@@ -25,7 +25,7 @@ Android 8 (API 26) or newer, on both phones.
 maven { url = uri("https://jitpack.io") }
 
 // app/build.gradle.kts
-implementation("com.github.aman0-007.sonic-sdk:sonic-android:c422a09033")
+implementation("com.github.aman0-007.sonic-sdk:sonic-android:4c5d209315")
 ```
 
 **2. Ask for the microphone** (the SDK's manifest already declares `RECORD_AUDIO`)
@@ -87,7 +87,7 @@ Only one phone can talk at a time. In simulations of short texts sent to one lis
 ## Using in your Android app
 
 > **v0.1.0 has a playback bug:** it never uses its preferred playback mode, and `RoutePolicy.ForceSpeaker` can stall.
-> It also has no `send` and `messages`. Until the next release, use commit `c422a09033` in place of `v0.1.0`.
+> It also has no `send` and `messages`. Until the next release, use commit `4c5d209315` in place of `v0.1.0`.
 
 ### Via JitPack (recommended — no token required)
 
@@ -108,7 +108,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:sonic-android:c422a09033")
+    implementation("com.github.aman0-007.sonic-sdk:sonic-android:4c5d209315")
 }
 ```
 
@@ -130,10 +130,10 @@ sonic.listen(keys = issuerKeyRing, domainId = 0x1234).collect { event ->
 
 ```kotlin
 dependencies {
-    implementation("com.github.aman0-007.sonic-sdk:sonic-core:c422a09033")         // JVM or Android, standalone
-    implementation("com.github.aman0-007.sonic-sdk:sonic-modem-ggwave:c422a09033") // modem + sonic-core only
-    implementation("com.github.aman0-007.sonic-sdk:sonic-audio:c422a09033")        // audio + sonic-core only
-    implementation("com.github.aman0-007.sonic-sdk:sonic-auth:c422a09033")         // auth + replay DB + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-core:4c5d209315")         // JVM or Android, standalone
+    implementation("com.github.aman0-007.sonic-sdk:sonic-modem-ggwave:4c5d209315") // modem + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-audio:4c5d209315")        // audio + sonic-core only
+    implementation("com.github.aman0-007.sonic-sdk:sonic-auth:4c5d209315")         // auth + replay DB + sonic-core only
 }
 ```
 
