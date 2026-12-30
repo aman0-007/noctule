@@ -46,6 +46,6 @@ dependencies {
     if (providers.gradleProperty("localSdk").isPresent) {
         implementation(project(":noctule-android"))
     } else {
-        implementation("com.github.aman0-007.noctule:noctule-android:186eab26d7")
+        implementation("com.github.aman0-007.noctule:noctule-android:d8b3b0e372")
     }
 }

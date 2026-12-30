@@ -3,7 +3,7 @@ export const snippets = [
 maven { url = uri("https://jitpack.io") }
 
 // app/build.gradle.kts
-implementation("com.github.aman0-007.noctule:noctule-android:186eab26d7")` },
+implementation("com.github.aman0-007.noctule:noctule-android:d8b3b0e372")` },
   { name: 'Message', code: `val noctule = NoctuleClient(context) // noctule.close() when done
 
 // One phone listens
