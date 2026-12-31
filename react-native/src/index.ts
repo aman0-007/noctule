@@ -8,8 +8,10 @@ import {
   type IssuerKey,
   type Listening,
   type NoctuleKey,
+  type NoctuleScreen,
   type Purpose,
   type Redemption,
+  type ScreenResult,
   type SendOptions,
   type SendResult,
   type Settings,
@@ -142,6 +144,12 @@ export const Noctule = {
     const { id, result } = start<void>('listenForChallenges', { keys, ...options }, onEvent);
     return { ...listening(id, result, onError), challenge: () => call<void>('challenge', { listener: id }) };
   },
+
+  /**
+   * Opens the ready-made screen over your app, and resolves when it is closed. It asks for the microphone, says what
+   * to do and shows how it went, so you need nothing else.
+   */
+  openScreen: (screen: NoctuleScreen) => call<ScreenResult>('openScreen', screen),
 
   /** Makes the key of one ticket. Best done on your server, because whoever has the issuer key can make them all. */
   deriveKey: (issuer: IssuerKey, subjectId: number, purpose: Purpose = 'ticket') =>

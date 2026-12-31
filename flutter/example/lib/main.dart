@@ -106,6 +106,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         });
       });
 
+  /// The screen that comes with the package. It needs no other code.
+  Future<void> openScreen(Future<NoctuleScreen> Function() screen) =>
+      run(() async {
+        await stopListening();
+        final result = await noctule.openScreen(await screen());
+        say(result.status == ScreenStatus.checked
+            ? 'Let in: ${result.subjectIds.length}'
+            : 'Screen: ${result.status.name}');
+      });
+
+  Future<NoctuleScreen> ticketScreen() async => NoctuleScreen.showTicket(
+      await noctule.deriveKey(issuer, int.tryParse(ticket.text) ?? 0),
+      title: 'Harbour Nights',
+      subtitle: 'Made with Flutter');
+
+  Future<NoctuleScreen> gateScreen() async =>
+      NoctuleScreen.checkTickets([issuer], title: 'Harbour Nights');
+
   Future<void> listenTo<T>(
           String name, Stream<T> stream, void Function(T) onEvent) =>
       run(() async {
@@ -167,6 +185,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 value: listeningFor == 'tickets',
                 onChanged: (_) => toggle(
                     'tickets', () => noctule.listen([issuer]), onGateEvent),
+              ),
+              ListTile(
+                title: const Text('Ready-made screen'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    FilledButton(
+                        onPressed: () => openScreen(ticketScreen),
+                        child: const Text('Ticket')),
+                    FilledButton(
+                        onPressed: () => openScreen(gateScreen),
+                        child: const Text('Gate')),
+                  ],
+                ),
               ),
               const Divider(),
               Expanded(

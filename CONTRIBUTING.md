@@ -13,7 +13,7 @@ For a change, open a pull request. It is shared under the [Apache 2.0 licence](L
 | `noctule-modem-ggwave` | Bytes to sound and back, in C++ |
 | `noctule-audio` | Microphone, speaker, volume |
 | `noctule-auth` | Keys, signatures, used tickets |
-| `noctule-android` | `NoctuleClient`, which puts these together, and the bridge for Flutter and React Native |
+| `noctule-android` | `NoctuleClient`, which puts these together, the ready-made screen, and the bridge for Flutter and React Native |
 | `flutter`, `react-native` | Packages with the same calls |
 | `noctule-eeko` | The Noctule app |
 | `noctule-demo` | A plain test app for developers |

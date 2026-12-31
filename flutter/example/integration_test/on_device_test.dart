@@ -46,6 +46,19 @@ void main() {
     expect(await noctule.unsynced(), isEmpty);
   });
 
+  testWidgets('opens the ready-made screen, and stop closes it', (_) async {
+    final key = await noctule.deriveKey(issuer, 42);
+    final closed = expectLater(
+        noctule.openScreen(NoctuleScreen.showTicket(key, title: 'Fest')),
+        throwsA(isA<NoctuleException>()
+            .having((it) => it.code, 'code', NoctuleErrorCode.cancelled)));
+    await Future<void>.delayed(const Duration(seconds: 4));
+    await noctule.stop();
+    await closed;
+    final next = await noctule.send('free again', waitForReply: false);
+    expect(next.status, SendStatus.sent, reason: '${next.error}');
+  });
+
   testWidgets('the example app sends a text', (tester) async {
     await tester.pumpWidget(const ExampleApp());
     await tester.tap(find.text('Send'));

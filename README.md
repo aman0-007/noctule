@@ -48,6 +48,15 @@ Pick what your app is made with. Each guide takes you from nothing to a first me
 
 They all speak the same language, so a Flutter app can talk to a Kotlin app.
 
+### Or use the ready-made screen
+
+For tickets and attendance you do not have to design anything. One call opens this over your app, and returns the
+result. It is in all three packages from version 0.3.0.
+
+<p align="center">
+  <img src="docs/brand/screen.png" alt="The ready-made screen in four steps: a ticket is sent, accepted, checked at the gate, and a class is called" width="100%">
+</p>
+
 ### Where it is published
 
 | | Package | |

@@ -1,0 +1,13 @@
+<Button xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/NoctuleScreen.Label"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="8dp"
+    android:background="@drawable/noctule_button"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center"
+    android:minHeight="52dp"
+    android:padding="12dp"
+    android:textColor="@color/noctule_on_accent"
+    android:textSize="17sp" />

@@ -14,6 +14,8 @@ room = "2.8.5"
 ksp = "2.2.21-2.0.5"
 composeBom = "2025.10.01"
 activityCompose = "1.11.0"
+# For the result contract only. Apps usually bring a newer one.
+activity = "1.8.1"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -26,6 +28,7 @@ junit4 = { module = "junit:junit", version.ref = "junit4" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
+androidx-activity = { module = "androidx.activity:activity", version.ref = "activity" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 
 [plugins]

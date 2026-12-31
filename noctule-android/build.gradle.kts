@@ -11,6 +11,7 @@ version = providers.gradleProperty("NOCTULE_VERSION").get()
 
 android {
     namespace = "io.github.aman0007.noctule.android"
+    resourcePrefix = "noctule_"
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
@@ -44,6 +45,7 @@ dependencies {
     api(project(":noctule-audio"))
     api(project(":noctule-auth"))
     api(project(":noctule-modem-ggwave"))
+    api(libs.androidx.activity)
     implementation(libs.coroutines.android)
     testImplementation(libs.junit4)
     testImplementation(kotlin("test-junit"))

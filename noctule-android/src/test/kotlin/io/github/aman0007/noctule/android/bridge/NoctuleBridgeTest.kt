@@ -239,12 +239,22 @@ class NoctuleBridgeTest {
             "listen" to mapOf("keys" to listOf(issuer + ("secret" to "not base64!"))),
             "deriveKey" to mapOf("issuer" to issuer, "subjectId" to 1.5),
             "configure" to mapOf("channel" to 70_000),
+            "openScreen" to mapOf("type" to "dance", "keys" to listOf(issuer)),
+            "openScreen" to mapOf("type" to "showTicket", "keys" to listOf(issuer)),
+            "openScreen" to mapOf("type" to "takeAttendance", "keys" to listOf(issuer)),
+            "openScreen" to mapOf("type" to "takeAttendance", "keys" to listOf(issuer), "people" to emptyList<Any>()),
         )
         for ((method, args) in mistakes) {
             val id = a.start(method, *args.toList().toTypedArray())
             advanceTimeBy(100)
             assertEquals("invalidArgument", a.error(id), "$method $args")
         }
+
+        // All is well, but there is no activity to show it over.
+        val people = listOf(mapOf("subjectId" to 1.0, "name" to "Asha"))
+        val hidden = a.start("openScreen", "type" to "takeAttendance", "keys" to listOf(issuer), "people" to people)
+        advanceTimeBy(100)
+        assertEquals("failed", a.error(hidden))
 
         a.port.playFailure = AudioProblemException(AudioProblem.SpeakerMuted)
         val preflight = a.start("preflight")

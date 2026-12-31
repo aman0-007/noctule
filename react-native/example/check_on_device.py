@@ -55,4 +55,12 @@ wait_for(r'text="Nobody replied"', 40)
 tap(r'text="(?:Show ticket|SHOW TICKET)"')
 wait_for(r'text="No gate answered"', 40)
 wait_for(r'class="android.widget.Switch"[^>]*checked="false"', 5)
+
+# The ready-made screen opens over the app, closes, and lets go of the microphone.
+for button, title, result in (("Ticket|TICKET", "Hold near the gate", "Screen: closed"),
+                              ("Gate|GATE", "Ready for tickets", "Let in: 0")):
+    tap(rf'text="(?:{button})"')
+    wait_for(rf'text="{title}"', 20)
+    tap(r'content-desc="Close"')
+    wait_for(rf'text="{result}"', 20)
 print("The React Native example works on this device.")

@@ -132,3 +132,14 @@ test('other systems get a clear error', async () => {
   await expect(Noctule.send('hi')).rejects.toMatchObject({ code: 'unsupported' });
   await expect(Noctule.requestMicrophone()).resolves.toBe(false);
 });
+
+test('the ready-made screen gets its arguments and returns the result', async () => {
+  const people = [{ subjectId: 1, name: 'Asha' }];
+  const calling = Noctule.openScreen({ type: 'takeAttendance', keys: [issuer], people, title: 'Physics' });
+  expect(last()).toMatchObject({
+    method: 'openScreen',
+    args: { type: 'takeAttendance', keys: [issuer], people, title: 'Physics' },
+  });
+  emit('done', { status: 'checked', subjectIds: [1] });
+  expect(await calling).toEqual({ status: 'checked', subjectIds: [1] });
+});

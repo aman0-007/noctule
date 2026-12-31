@@ -162,6 +162,18 @@ final class Noctule {
           'listenForChallenges', _gate(keys, singleUse, purpose), _gateEvent,
           triggers: triggers);
 
+  /// Opens the ready-made screen over your app, and completes when it is closed.
+  ///
+  /// It asks for the microphone, says what to do and shows how it went, so you need nothing else:
+  ///
+  /// ```dart
+  /// final result = await Noctule.instance
+  ///     .openScreen(NoctuleScreen.showTicket(ticket, title: 'Harbour Nights'));
+  /// if (result.status == ScreenStatus.verified) print('Welcome!');
+  /// ```
+  Future<ScreenResult> openScreen(NoctuleScreen screen) async =>
+      _screenResult(await _call('openScreen', screen._arguments));
+
   /// Makes the key of one ticket. Best done on your server, because whoever has [issuer] can make every ticket.
   Future<TokenKey> deriveKey(IssuerKey issuer, int subjectId,
           {Purpose purpose = Purpose.ticket}) async =>

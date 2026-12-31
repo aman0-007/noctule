@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Handles changes itself, so that turning the phone does not interrupt the sound. -->
+        <activity
+            android:name=".screen.NoctuleScreenActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/NoctuleScreen" />
+    </application>
+</manifest>

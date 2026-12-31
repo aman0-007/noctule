@@ -1,0 +1,42 @@
+<!-- To change the colours, define the same names in your app. -->
+<resources>
+    <color name="noctule_background">#1E2147</color>
+    <color name="noctule_text">#FFF6E3</color>
+    <color name="noctule_text_soft">#CFCBE6</color>
+    <color name="noctule_surface">#343868</color>
+    <color name="noctule_line">#3F4378</color>
+    <color name="noctule_accent">#FFD65C</color>
+    <color name="noctule_on_accent">#1E2147</color>
+    <color name="noctule_yes">#5BD08F</color>
+    <color name="noctule_no">#FF8A80</color>
+
+    <style name="NoctuleScreen" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.55</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Slides up and down like a sheet. -->
+        <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29" xmlns:tools="http://schemas.android.com/tools">false</item>
+    </style>
+
+    <style name="NoctuleScreen.Title" parent="">
+        <item name="android:textColor">@color/noctule_text</item>
+        <item name="android:textSize">25sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="NoctuleScreen.Body" parent="">
+        <item name="android:textColor">@color/noctule_text_soft</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="NoctuleScreen.Small" parent="">
+        <item name="android:textColor">@color/noctule_text_soft</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="NoctuleScreen.Label" parent="">
+        <item name="android:textColor">@color/noctule_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+</resources>

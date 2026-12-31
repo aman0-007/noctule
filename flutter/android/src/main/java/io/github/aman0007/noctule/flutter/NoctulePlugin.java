@@ -34,7 +34,7 @@ public final class NoctulePlugin
     channel = new MethodChannel(binding.getBinaryMessenger(), "noctule");
     channel.setMethodCallHandler(this);
     MethodChannel events = channel;
-    bridge = new NoctuleBridge(context, event -> events.invokeMethod("event", event));
+    bridge = new NoctuleBridge(context, event -> events.invokeMethod("event", event), this::visibleActivity);
   }
 
   @Override
@@ -60,6 +60,10 @@ public final class NoctulePlugin
       case "requestMicrophone" -> requestMicrophone(result);
       default -> result.notImplemented();
     }
+  }
+
+  private Activity visibleActivity() {
+    return activity == null ? null : activity.getActivity();
   }
 
   private void requestMicrophone(MethodChannel.Result result) {

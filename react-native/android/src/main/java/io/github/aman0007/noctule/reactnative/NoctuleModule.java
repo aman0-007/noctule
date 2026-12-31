@@ -13,7 +13,7 @@ public final class NoctuleModule extends NativeNoctuleSpec {
   public NoctuleModule(ReactApplicationContext context) {
     super(context);
     // JSON, so that the nested maps need no conversion here and empty fields read as undefined there.
-    bridge = new NoctuleBridge(context, event -> emitOnEvent(new JSONObject(event).toString()));
+    bridge = new NoctuleBridge(context, event -> emitOnEvent(new JSONObject(event).toString()), context::getCurrentActivity);
   }
 
   @Override

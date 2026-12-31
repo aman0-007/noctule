@@ -97,6 +97,38 @@ Two kinds of key make this work:
 - The **issuer key** belongs to your event. Only your server and the gate have it.
 - Each visitor's phone gets its own **ticket key**. [How your server makes them](https://github.com/aman0-007/noctule/blob/main/docs/KEYS.md).
 
+### The quickest way: the ready-made screen
+
+One screen for tickets and attendance. It slides up over your app, asks for the microphone, says what to do, and shows
+how it went. Needs version 0.3.0 or newer.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/aman0-007/noctule/main/docs/brand/screen.png" alt="The ready-made screen in four steps: a ticket is sent, accepted, checked at the gate, and a class is called" width="100%">
+</p>
+
+```ts
+// On the visitor's phone, with the JSON from your server
+const { status } = await Noctule.openScreen({ type: 'showTicket', key: ticket, title: 'Harbour Nights' });
+if (status === 'verified') console.log('Welcome!');
+
+// On the teacher's phone
+const people = [{ subjectId: 1, name: 'Asha' }, { subjectId: 2, name: 'Ben' }];
+const { subjectIds } = await Noctule.openScreen({ type: 'takeAttendance', keys: [issuerKey], people });
+```
+
+| On whose phone | Tickets | Attendance |
+|---|---|---|
+| Visitor or student | `showTicket` | `showPresence` |
+| Staff or teacher | `checkTickets` | `takeAttendance` |
+
+To use other colours or another language, define the same names as in
+[`noctule_styles.xml`](https://github.com/aman0-007/noctule/blob/main/noctule-android/src/main/res/values/noctule_styles.xml)
+and
+[`noctule_strings.xml`](https://github.com/aman0-007/noctule/blob/main/noctule-android/src/main/res/values/noctule_strings.xml)
+in the resources of your Android project.
+
+### Or make your own screen
+
 ```ts
 // On the visitor's phone, with the JSON from your server
 const { status } = await Noctule.sendToken(ticket);

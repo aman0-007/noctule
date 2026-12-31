@@ -1,8 +1,10 @@
 package io.github.aman0007.noctule.android.bridge
 
+import io.github.aman0007.noctule.android.screen.NoctuleScreen
 import io.github.aman0007.noctule.auth.IssuerKey
 import io.github.aman0007.noctule.auth.KeySource
 import io.github.aman0007.noctule.auth.RedemptionId
+import io.github.aman0007.noctule.auth.RedemptionPolicy
 import io.github.aman0007.noctule.auth.TokenKey
 import io.github.aman0007.noctule.auth.TokenPurpose
 import io.github.aman0007.noctule.core.modem.ModemProfile
@@ -57,6 +59,30 @@ internal class Arguments(private val values: Map<*, *>) {
 
     fun keys(): Keys = Keys(maps("keys").map { if (it.values["subjectId"] == null) it.toIssuerKey() else it.toTokenKey() })
 
+    /** The keys of [screen]: one ticket for a visitor, or those that the staff accepts. */
+    fun screenKeys(): Keys = if (values["key"] == null) keys() else Keys(listOf(tokenKey()))
+
+    fun screen(keys: Keys): NoctuleScreen {
+        val title = values["title"] as? String ?: ""
+        val subtitle = values["subtitle"] as? String ?: ""
+        return when (val type = required("type")) {
+            "showTicket" -> NoctuleScreen.ShowTicket(keys.ticket, title, subtitle)
+            "showPresence" -> NoctuleScreen.ShowPresence(keys.ticket, title, subtitle)
+            "checkTickets" ->
+                NoctuleScreen.CheckTickets(keys, keys.domainId, title, subtitle, people().orEmpty(), policy())
+            "takeAttendance" ->
+                NoctuleScreen.TakeAttendance(keys, keys.domainId, required("people", people()), title, subtitle)
+            else -> throw IllegalArgumentException("Unknown screen: $type")
+        }
+    }
+
+    private fun people(): Map<Long, String>? =
+        if (values["people"] == null) null
+        else maps("people").associate { it.number("subjectId") to it.required("name") }
+
+    fun policy(): RedemptionPolicy =
+        if (flag("singleUse", true)) RedemptionPolicy.SingleUse else RedemptionPolicy.MultiUse
+
     fun redemptionIds(): List<RedemptionId> =
         maps("redemptions").map { RedemptionId(it.int("domainId"), it.number("subjectId"), it.int("nonce")) }
 
@@ -91,6 +117,9 @@ internal class Arguments(private val values: Map<*, *>) {
 /** The keys of one domain that a listener accepts. Wipes them when closed. */
 internal class Keys(private val keys: List<AutoCloseable>) : KeySource, AutoCloseable {
     val domainId: Int
+
+    /** The only key, of a visitor. */
+    val ticket get() = requireNotNull(keys.singleOrNull() as? TokenKey) { "key is missing" }
     val purpose = keys.firstNotNullOfOrNull { (it as? TokenKey)?.purpose } ?: TokenPurpose.TICKET
 
     init {

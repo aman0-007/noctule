@@ -1,5 +1,6 @@
 package io.github.aman0007.noctule.android.bridge
 
+import io.github.aman0007.noctule.android.screen.ScreenResult
 import io.github.aman0007.noctule.audio.AudioProblem
 import io.github.aman0007.noctule.audio.audioProblem
 import io.github.aman0007.noctule.auth.Redemption
@@ -95,6 +96,13 @@ internal fun ChallengeOutcome.toValue(): Value = when (this) {
         is ChallengeFailureReason.AudioUnavailable -> result("failed", reason.cause)
         is ChallengeFailureReason.ModemError -> result("failed", reason.cause)
     }
+}
+
+internal fun ScreenResult.toValue(): Value = when (this) {
+    ScreenResult.Verified -> mapOf("status" to "verified", "subjectIds" to emptyList<Long>())
+    ScreenResult.Closed -> mapOf("status" to "closed", "subjectIds" to emptyList<Long>())
+    is ScreenResult.Refused -> mapOf("status" to status.toValue(), "subjectIds" to emptyList<Long>())
+    is ScreenResult.Checked -> mapOf("status" to "checked", "subjectIds" to subjectIds)
 }
 
 private fun result(status: String, cause: Throwable? = null): Value =

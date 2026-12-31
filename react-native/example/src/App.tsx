@@ -70,6 +70,19 @@ export default function App() {
       else say(error?.message ?? `Not let in: ${status}`);
     });
 
+  /** The screen that comes with the package. It needs no other code. */
+  const openScreen = (type: 'showTicket' | 'checkTickets') =>
+    run(async () => {
+      stopListening();
+      const header = { title: 'Harbour Nights', subtitle: 'Made with React Native' };
+      const { status, subjectIds } = await Noctule.openScreen(
+        type === 'showTicket'
+          ? { type, key: await Noctule.deriveKey(issuer, Number(ticket)), ...header }
+          : { type, keys: [issuer], ...header },
+      );
+      say(status === 'checked' ? `Let in: ${subjectIds.length}` : `Screen: ${status}`);
+    });
+
   function onGateEvent({ type, subjectId }: GateEvent) {
     if (type === 'accepted') say(`Let in ticket ${subjectId}`);
     if (type === 'alreadyUsed') say(`Ticket ${subjectId} was already used`);
@@ -115,6 +128,11 @@ export default function App() {
       <View style={styles.row}>
         <Text style={styles.label}>Check tickets</Text>
         <Switch value={mode === 'tickets'} onValueChange={(on) => listenFor('tickets', on)} />
+      </View>
+      <View style={styles.row}>
+        <Text style={styles.label}>Ready-made screen</Text>
+        <Button title="Ticket" onPress={() => openScreen('showTicket')} />
+        <Button title="Gate" onPress={() => openScreen('checkTickets')} />
       </View>
       <ScrollView style={styles.log}>
         {log.map((line, index) => (

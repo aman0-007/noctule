@@ -111,9 +111,51 @@ Two kinds of key make this work:
 - Each visitor's phone gets its own **ticket key**. [How your server makes them](KEYS.md).
 
 ```kotlin
-// On the visitor's phone, with the values from your server
+// The visitor's key, with the values from your server
 val ticket = TokenKey(TokenPurpose.TICKET, domainId = 1, subjectId = 42, secret = Base64.decode(secret, Base64.DEFAULT))
+```
 
+`domainId` is your number for the event, and `subjectId` is your number for the ticket or person.
+
+### The quickest way: the ready-made screen
+
+One screen for tickets and attendance. It slides up over your app, asks for the microphone, says what to do, and shows
+how it went. Needs version 0.3.0 or newer.
+
+<p align="center">
+  <img src="brand/screen.png" alt="The ready-made screen in four steps: a ticket is sent, accepted, checked at the gate, and a class is called" width="100%">
+</p>
+
+```kotlin
+// In your activity. In Compose, use rememberLauncherForActivityResult instead.
+private val gate = registerForActivityResult(OpenNoctuleScreen()) { result ->
+    if (result == ScreenResult.Verified) show("Welcome!")
+}
+
+// When the visitor taps "Show ticket"
+gate.launch(NoctuleScreen.ShowTicket(ticket, title = "Harbour Nights", subtitle = "Seat C14"))
+```
+
+| On whose phone | Tickets | Attendance |
+|---|---|---|
+| Visitor or student | `ShowTicket` | `ShowPresence` |
+| Staff or teacher | `CheckTickets` | `TakeAttendance` |
+
+Staff get `ScreenResult.Checked` with the numbers of everyone who was let in or is there:
+
+```kotlin
+val names = mapOf(1L to "Asha", 2L to "Ben")
+gate.launch(NoctuleScreen.TakeAttendance(IssuerKeyRing(listOf(issuerKey)), domainId = 1, people = names))
+```
+
+To use other colours or another language, define the same names as in
+[`noctule_styles.xml`](../noctule-android/src/main/res/values/noctule_styles.xml) and
+[`noctule_strings.xml`](../noctule-android/src/main/res/values/noctule_strings.xml) in your app.
+
+### Or make your own screen
+
+```kotlin
+// On the visitor's phone
 when (val result = noctule.sendToken(ticket)) {
     SessionState.Verified -> show("Welcome!")
     is SessionState.Failed -> show("Not accepted: ${result.reason}")
@@ -133,8 +175,6 @@ noctule.listen(keys, domainId = 1).collect { event ->
     }
 }
 ```
-
-`domainId` is your number for the event, and `subjectId` is your number for the ticket or person.
 
 ### Pick the one you need
 

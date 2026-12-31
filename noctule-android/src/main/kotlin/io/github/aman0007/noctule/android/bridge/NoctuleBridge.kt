@@ -1,21 +1,27 @@
 package io.github.aman0007.noctule.android.bridge
 
+import android.app.Activity
 import android.content.Context
 import io.github.aman0007.noctule.android.NoctuleClient
 import io.github.aman0007.noctule.android.NoctuleConfig
-import io.github.aman0007.noctule.auth.RedemptionPolicy
+import io.github.aman0007.noctule.android.screen.Opening
+import io.github.aman0007.noctule.android.screen.ScreenResult
 import io.github.aman0007.noctule.auth.TokenPurpose
 import io.github.aman0007.noctule.core.session.ChallengeSenderConfig
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.function.Supplier
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -31,6 +37,7 @@ import kotlin.time.Duration.Companion.seconds
 public class NoctuleBridge internal constructor(
     private val listener: Listener,
     private val dispatcher: CoroutineDispatcher,
+    private val activity: Supplier<Activity?> = Supplier { null },
     private val createClient: (NoctuleConfig) -> NoctuleClient,
 ) : AutoCloseable {
     /** Receives `{id, type, value}`, where the value consists of maps, lists, strings, numbers and booleans. */
@@ -53,9 +60,12 @@ public class NoctuleBridge internal constructor(
     private var openClient: NoctuleClient? = null
     private val client get() = openClient ?: createClient(config).also { openClient = it }
 
-    public constructor(context: Context, listener: Listener) : this(
+    /** @param activity the visible one, for `openScreen` */
+    @JvmOverloads
+    public constructor(context: Context, listener: Listener, activity: Supplier<Activity?> = Supplier { null }) : this(
         listener,
         Dispatchers.Main,
+        activity,
         { NoctuleClient(context.applicationContext, it) },
     )
 
@@ -167,6 +177,7 @@ public class NoctuleBridge internal constructor(
                     profiles = setOf(config.messages.profile),
                 ).reportTo { report(it.toValue()) }
             }
+            "openScreen" -> openScreen(args)
             "challenge" -> calls[args.int("listener")]?.triggers?.tryEmit(Unit)
             "deriveKey" -> args.issuerKey().use { issuer ->
                 issuer.derive(args.purpose(), args.number("subjectId")).use { it.toValue() }
@@ -181,6 +192,23 @@ public class NoctuleBridge internal constructor(
         calls.forEach { it.job.cancel() }
         calls.forEach { it.job.join() }
         return null
+    }
+
+    /** Suspends until the screen is closed. Closes it if cancelled. */
+    private suspend fun openScreen(args: Arguments): Value = args.screenKeys().use { keys ->
+        val screen = args.screen(keys)
+        val shownOver = checkNotNull(activity.get()) { "No activity is visible to open the screen over" }
+        val result = CompletableDeferred<ScreenResult>()
+        val opening =
+            Opening(screen, config.messages.profile, { client }, ownsClient = false, onFinished = result::complete)
+        try {
+            shownOver.startActivity(opening.intent(shownOver))
+            result.await().toValue()
+        } finally {
+            opening.close()
+            opening.finish()
+            withContext(NonCancellable) { result.join() } // The microphone is free after this.
+        }
     }
 
     private suspend fun <T> Flow<T>.reportTo(report: (T) -> Unit): Any? {
@@ -201,15 +229,13 @@ public class NoctuleBridge internal constructor(
         )
     }
 
-    private fun Arguments.policy() =
-        if (flag("singleUse", true)) RedemptionPolicy.SingleUse else RedemptionPolicy.MultiUse
-
     private fun Arguments.duration(name: String): Duration? = numberOrNull(name)?.milliseconds
 
     private companion object {
         val TEXTS = setOf("send", "messages")
         val TICKETS = setOf(
             "sendToken", "waitForCall", "respondToChallenge", "listen", "admitCrowd", "rollCall", "listenForChallenges",
+            "openScreen",
         )
     }
 }

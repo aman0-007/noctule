@@ -283,6 +283,106 @@ final class GateEvent {
       'GateEvent(${type.name}${subjectId == null ? '' : ', $subjectId'})';
 }
 
+/// What the ready-made screen does. Open it with [Noctule.openScreen].
+///
+/// The title is the name of the event or class. The subtitle is below it, for example the time and the seat.
+final class NoctuleScreen {
+  const NoctuleScreen._(this._arguments);
+
+  /// On a visitor's phone: shows [key] to a phone with [NoctuleScreen.checkTickets].
+  factory NoctuleScreen.showTicket(TokenKey key,
+          {String title = '', String subtitle = ''}) =>
+      NoctuleScreen._visitor('showTicket', key, title, subtitle);
+
+  /// On the phone of a student or guest: waits until a phone with [NoctuleScreen.takeAttendance] calls, and
+  /// answers.
+  factory NoctuleScreen.showPresence(TokenKey key,
+          {String title = '', String subtitle = ''}) =>
+      NoctuleScreen._visitor('showPresence', key, title, subtitle);
+
+  /// On the staff's phone: lets in one visitor after another, until it is closed.
+  ///
+  /// [people] are names to show for ticket numbers, if you have them. With [singleUse] a ticket is let in once on
+  /// this phone.
+  factory NoctuleScreen.checkTickets(List<NoctuleKey> keys,
+          {String title = '',
+          String subtitle = '',
+          Map<int, String> people = const {},
+          bool singleUse = true}) =>
+      NoctuleScreen._({
+        ..._staff('checkTickets', keys, title, subtitle, people),
+        'singleUse': singleUse,
+      });
+
+  /// On the teacher's phone: calls everyone on the list and shows who is there. Takes about 3.5 seconds for each
+  /// phone that answers.
+  ///
+  /// [people] are their numbers and names, in the order of the list.
+  factory NoctuleScreen.takeAttendance(
+          List<NoctuleKey> keys, Map<int, String> people,
+          {String title = '', String subtitle = ''}) =>
+      NoctuleScreen._(_staff('takeAttendance', keys, title, subtitle, people));
+
+  factory NoctuleScreen._visitor(
+          String type, TokenKey key, String title, String subtitle) =>
+      NoctuleScreen._({
+        'type': type,
+        'key': key.toJson(),
+        'title': title,
+        'subtitle': subtitle
+      });
+
+  static Map<String, Object?> _staff(String type, List<NoctuleKey> keys,
+          String title, String subtitle, Map<int, String> people) =>
+      {
+        'type': type,
+        'keys': keys.map((key) => key.toJson()).toList(),
+        'title': title,
+        'subtitle': subtitle,
+        'people': [
+          for (final MapEntry(:key, :value) in people.entries)
+            {'subjectId': key, 'name': value}
+        ],
+      };
+
+  final Map<String, Object?> _arguments;
+}
+
+/// How it went on the ready-made screen.
+enum ScreenStatus {
+  /// The ticket was accepted, or the person was marked present.
+  verified,
+
+  /// The other phone has already accepted this ticket.
+  alreadyUsed,
+
+  /// This phone's clock and the other one's are too far apart.
+  expired,
+
+  /// The other phone refused it.
+  denied,
+
+  /// The user closed the screen before there was an answer. The other phone may still have counted them.
+  closed,
+
+  /// Staff: closed. See [ScreenResult.subjectIds].
+  checked,
+}
+
+/// The result of [Noctule.openScreen].
+final class ScreenResult {
+  const ScreenResult._(this.status, this.subjectIds);
+
+  /// How it went.
+  final ScreenStatus status;
+
+  /// Staff: who was let in or is present, each once. Otherwise empty.
+  final List<int> subjectIds;
+
+  @override
+  String toString() => 'ScreenResult(${status.name}, $subjectIds)';
+}
+
 /// One use of a ticket on this phone, to upload.
 final class Redemption {
   const Redemption._(
@@ -433,6 +533,14 @@ TicketResult _ticketResult(Object? value) {
   final json = value! as _Json;
   return TicketResult._(TicketStatus.values.byName(json['status']! as String),
       _exception(json['error']));
+}
+
+ScreenResult _screenResult(Object? value) {
+  final json = value! as _Json;
+  return ScreenResult._(
+    ScreenStatus.values.byName(json['status']! as String),
+    (json['subjectIds']! as List<Object?>).map((id) => _whole(id)!).toList(),
+  );
 }
 
 GateEvent _gateEvent(Object? value) {

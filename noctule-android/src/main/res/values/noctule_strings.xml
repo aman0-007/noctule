@@ -1,0 +1,77 @@
+<!-- To translate or reword the screen, define the same names in your app. -->
+<resources>
+    <string name="noctule_close">Close</string>
+    <string name="noctule_footer">Works by sound, without internet</string>
+    <string name="noctule_name" translatable="false">%1$s</string>
+    <string name="noctule_number">No. %1$s</string>
+
+    <string name="noctule_button_done">Done</string>
+    <string name="noctule_button_try_again">Try again</string>
+    <string name="noctule_button_allow">Allow the microphone</string>
+    <string name="noctule_button_call_again">Call the missing again</string>
+
+    <!-- Visitor: showing a ticket -->
+    <string name="noctule_ticket_title">Hold near the gate</string>
+    <string name="noctule_ticket_message">Keep the two phones close until you see a tick.</string>
+    <string name="noctule_ticket_sending">Sending your ticket</string>
+    <string name="noctule_ticket_repeating">Trying again, a little louder</string>
+    <string name="noctule_ticket_accepted">You\'re in</string>
+    <string name="noctule_ticket_accepted_message">The gate has accepted your ticket.</string>
+    <string name="noctule_ticket_used">Ticket already used</string>
+    <string name="noctule_ticket_used_message">The gate has let this ticket in before. Please ask the staff.</string>
+    <string name="noctule_no_answer">The gate didn\'t hear you</string>
+    <string name="noctule_no_answer_message">Move closer, take off a thick case and hold still.</string>
+
+    <!-- Student or guest: being marked present -->
+    <string name="noctule_presence_title">Keep this open</string>
+    <string name="noctule_presence_message">Your phone answers when it is called. Stay in the room.</string>
+    <string name="noctule_presence_waiting">Waiting for your turn</string>
+    <string name="noctule_presence_answering">Answering</string>
+    <string name="noctule_presence_accepted">You\'re marked present</string>
+    <string name="noctule_presence_accepted_message">You can put your phone away.</string>
+    <string name="noctule_presence_used">You were already counted</string>
+    <string name="noctule_presence_used_message">There is nothing more to do.</string>
+
+    <!-- Both of them -->
+    <string name="noctule_refused">Not accepted</string>
+    <string name="noctule_refused_message">Please ask the staff for help.</string>
+    <string name="noctule_clock_wrong">Check your phone\'s clock</string>
+    <string name="noctule_clock_wrong_message">Set the date and time to automatic, then try again.</string>
+
+    <!-- Staff: checking tickets -->
+    <string name="noctule_check_title">Ready for tickets</string>
+    <string name="noctule_check_message">Hold the visitor\'s phone close to this one.</string>
+    <string name="noctule_check_count">Let in: %1$d</string>
+    <string name="noctule_check_accepted">Let them in</string>
+    <string name="noctule_check_used">Already used</string>
+    <string name="noctule_check_clock">Their clock is wrong</string>
+    <string name="noctule_check_denied">Not accepted</string>
+    <string name="noctule_check_other_event">Ticket for another event</string>
+    <string name="noctule_check_invalid">Not a valid ticket</string>
+    <string name="noctule_check_try_again_message">Ask them to try again.</string>
+    <string name="noctule_check_clock_message">Ask them to set their date and time to automatic.</string>
+
+    <!-- Staff: taking attendance -->
+    <string name="noctule_attendance_title">Taking attendance</string>
+    <string name="noctule_attendance_calling">Calling %1$s</string>
+    <string name="noctule_attendance_message">Everyone keeps this screen open on their own phone.</string>
+    <string name="noctule_attendance_count">%1$d of %2$d here</string>
+    <string name="noctule_attendance_everyone">Everyone is here</string>
+    <string name="noctule_attendance_finished">Attendance is taken</string>
+    <string name="noctule_person_calling">Calling</string>
+    <string name="noctule_person_present">Here</string>
+    <string name="noctule_person_missing">Missing</string>
+    <string name="noctule_person_clock">Clock is wrong</string>
+
+    <!-- Something is in the way -->
+    <string name="noctule_microphone_title">Let this phone listen</string>
+    <string name="noctule_microphone_message">It needs the microphone to hear the other phone. Nothing is recorded.</string>
+    <string name="noctule_headphones_title">Disconnect your headphones</string>
+    <string name="noctule_headphones_message">The sound must come from this phone\'s own speaker.</string>
+    <string name="noctule_volume_title">Turn up the volume</string>
+    <string name="noctule_volume_message">Use the volume keys, then try again.</string>
+    <string name="noctule_busy_title">Another app is using the sound</string>
+    <string name="noctule_busy_message">Finish the call or close the other app, then try again.</string>
+    <string name="noctule_failed_title">That did not work</string>
+    <string name="noctule_failed_message">Please try again.</string>
+</resources>

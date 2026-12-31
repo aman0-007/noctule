@@ -2,6 +2,8 @@
 
 ## Next
 
+- A ready-made screen for tickets and attendance, for Kotlin, Flutter and React Native. One call opens it, and it
+  returns the result.
 - Phones hear each other from further away: in simulations about twice as far, and more with voices or music
   around. Faint repeats are added up until they can be read.
 - The sound has softer edges, with less that people could hear.

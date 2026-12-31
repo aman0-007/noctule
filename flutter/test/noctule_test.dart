@@ -205,4 +205,34 @@ void main() {
         noctule.requestMicrophone(), fails(NoctuleErrorCode.unsupported));
     await expectLater(noctule.messages(), emitsError(isA<NoctuleException>()));
   });
+
+  test('the ready-made screen gets everything it needs and returns the result',
+      () async {
+    final showing = noctule.openScreen(
+        NoctuleScreen.showTicket(key, title: 'Fest', subtitle: 'Gate 3'));
+    final id = await android.started('openScreen');
+    expect(android.calls.last.arguments, {
+      'type': 'showTicket',
+      'key': key.toJson(),
+      'title': 'Fest',
+      'subtitle': 'Gate 3',
+    });
+    await android.emit(id, 'done', {'status': 'alreadyUsed', 'subjectIds': []});
+    expect((await showing).status, ScreenStatus.alreadyUsed);
+
+    final calling = noctule.openScreen(NoctuleScreen.takeAttendance(
+        [issuer], {281474976710655: 'Asha', 2: ''}));
+    final callId = await android.started('openScreen');
+    expect(android.calls.last.arguments['people'], [
+      {'subjectId': 281474976710655, 'name': 'Asha'},
+      {'subjectId': 2, 'name': ''},
+    ]);
+    await android.emit(callId, 'done', {
+      'status': 'checked',
+      'subjectIds': [2]
+    });
+    final result = await calling;
+    expect(result.status, ScreenStatus.checked);
+    expect(result.subjectIds, [2]);
+  });
 }
