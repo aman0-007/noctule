@@ -116,7 +116,7 @@ internal class BatsView(context: Context, attributes: AttributeSet?) : View(cont
 
     override fun onDraw(canvas: Canvas) {
         val time = (drawnAt - openedAt) / 1000f
-        val both = both.value.coerceIn(0f, 1.1f)
+        val both = both.value.coerceIn(0f, 1f)
         val batWidth = batWidth(width, both)
         val middle = width / 2f
         val centre = height / 2f
@@ -131,7 +131,7 @@ internal class BatsView(context: Context, attributes: AttributeSet?) : View(cont
             else -> Unit
         }
         // The other bat comes from behind this one.
-        if (both > 0.02f) draw(canvas, time, !isEep, middle, apart, top, batWidth, size = min(1f, both))
+        if (both > 0.02f) draw(canvas, time, !isEep, middle, apart, top, batWidth, size = both)
         draw(canvas, time, isEep, middle, apart, top, batWidth, size = 1f)
         when (scene) {
             Scene.YES -> drawSign(canvas, middle, centre, yes, tick)
