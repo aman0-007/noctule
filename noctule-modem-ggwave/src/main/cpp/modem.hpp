@@ -4,12 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
-namespace noctule {
+#include "receiver.hpp"
 
-constexpr int kSampleRateHz = 48000;
-constexpr int kSamplesPerFrame = 1024;
+namespace noctule {
 
 // Values are shared with GgwaveNative.kt.
 enum class Profile : int { Robust = 0, Balanced = 1, Fast = 2, Narrowband = 3 };
@@ -39,8 +39,8 @@ public:
     static int liveCount();
 
 private:
-    class Channel;
-    std::vector<std::unique_ptr<Channel>> m_channels;
+    std::vector<std::pair<Profile, int>> m_listeners;
+    std::unique_ptr<Receiver> m_receiver;
     std::array<float, kSamplesPerFrame> m_frame{};
     size_t m_filled = 0;
 };

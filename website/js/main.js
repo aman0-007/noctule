@@ -182,7 +182,7 @@ $('hear-notes').addEventListener('click', async () => {
   const act = new Act(stage, $('lab-status'));
   const name = (value, names) => names[Math.min(names.length - 1, Math.floor((value / 101) * names.length))];
   const read = () => {
-    state.noise = 0.002 + ($('noise').value / 100) ** 1.5 * 0.13;
+    state.noise = 0.002 + ($('noise').value / 100) ** 1.5 * 0.28;
     state.echo = ($('echo').value / 100) * 0.7;
     $('noise-out').textContent = name($('noise').value, ['library', 'café', 'busy street', 'packed bus', 'drum practice']);
     $('echo-out').textContent = name($('echo').value, ['soft sofa', 'small room', 'stairwell', 'cathedral']);

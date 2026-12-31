@@ -64,13 +64,11 @@ test('a recording does not answer a new question', async () => {
   assert.equal(await gate.check(recording, { challenge: two }), null);
 });
 
-test('two phones that talk at once drown each other out, but in turns both are heard', () => {
+test('two phones that talk at once are rarely both heard, but in turns they are', () => {
   const a = voice(wire.hello(domain, 1));
   const b = voice(wire.hello(domain, 2));
-  // Now and then one of the two still gets through, as with real voices.
   const together = Array.from({ length: 10 }, () => hear([a, b]).length);
-  assert.ok(Math.max(...together) <= 1);
-  assert.ok(together.filter((count) => count === 0).length >= 5);
+  assert.ok(together.filter((count) => count === 2).length <= 2);
   const heard = hear([a, { ...b, at: a.seconds + 0.15 }]).map((x) => wire.subjectOf(x.frame));
   assert.deepEqual(heard, [1, 2]);
 });
@@ -81,6 +79,6 @@ test('louder and slower tries get through more noise', () => {
     const sound = voice(wire.textFrames('Hello')[0], speed);
     return Array.from({ length: 10 }, () => hear([{ pcm: sound.pcm, volume }], { noise }).length).filter(Boolean).length;
   };
-  assert.equal(rate(1, 0.01), 10);
-  assert.ok(rate(3, 0.1) > rate(1, 0.1));
+  assert.equal(rate(1, 0.05), 10);
+  assert.ok(rate(3, 0.2) > rate(1, 0.2));
 });

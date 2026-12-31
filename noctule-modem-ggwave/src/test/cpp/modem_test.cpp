@@ -1,7 +1,10 @@
 // Exercises the C++ layer under sanitizers. Behaviour is covered by the shared Kotlin tests.
 #include "modem.hpp"
+#include "reed_solomon.hpp"
+#include "sender.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
@@ -28,6 +31,47 @@ std::vector<uint8_t> randomBytes(int size, unsigned seed) {
     std::vector<uint8_t> out(size);
     for (auto & b : out) b = static_cast<uint8_t>(rng());
     return out;
+}
+
+// Taken from ggwave v0.4.3. Phones with older versions of Noctule use its code.
+void sameParityAsGgwave() {
+    const std::vector<std::pair<int, std::vector<uint8_t>>> expected = {
+        { 12, { 198, 103, 85, 212 } },
+        { 24, { 85, 195, 104, 125, 134, 175, 72, 178 } },
+        { 44, { 174, 18, 209, 162, 197, 123, 154, 70, 75, 78, 7, 246, 236, 124, 32, 137 } },
+    };
+    for (const auto & [size, parity] : expected) {
+        std::vector<uint8_t> payload(size);
+        for (int i = 0; i < size; ++i) payload[i] = static_cast<uint8_t>(i * 37 + size);
+        const auto code = noctule::withParity(payload.data(), size);
+        check(std::equal(payload.begin(), payload.end(), code.begin()), "code starts with the payload");
+        check(std::equal(code.begin() + size, code.end(), parity.begin(), parity.end()), "same parity as ggwave");
+    }
+}
+
+// Every mix of wrong and missing bytes up to the limit is repaired. Beyond it nothing breaks.
+void repairs() {
+    std::mt19937 rng(5);
+    for (const int size : { 1, 12, 24, 44, 64 }) {
+        const int parity = noctule::parityOf(size);
+        for (int trial = 0; trial < 2000; ++trial) {
+            const auto payload = randomBytes(size, rng());
+            const auto code = noctule::withParity(payload.data(), size);
+            std::vector<int> places(code.size());
+            for (size_t i = 0; i < places.size(); ++i) places[i] = static_cast<int>(i);
+            std::shuffle(places.begin(), places.end(), rng);
+            const int missing = static_cast<int>(rng() % (parity + 1));
+            const int wrong = static_cast<int>(rng() % ((parity - missing) / 2 + 1)) + (trial % 4 == 0 ? parity : 0);
+            auto damaged = code;
+            const int changes = std::min<int>(missing + wrong, static_cast<int>(places.size()));
+            for (int i = 0; i < changes; ++i) damaged[places[i]] ^= static_cast<uint8_t>(i < missing ? rng() : 1 + rng() % 255);
+            const auto before = damaged;
+            const bool repaired =
+                noctule::ReedSolomon::repair(damaged, parity, { places.begin(), places.begin() + missing });
+            if (2 * wrong + missing <= parity) check(repaired && damaged == code, "repaired");
+            if (!repaired) check(damaged == before, "left alone when it cannot be repaired");
+        }
+    }
 }
 
 void roundTrip(Profile profile, int size, unsigned seed) {
@@ -57,14 +101,14 @@ void openCloseStress() {
     check(Decoder::liveCount() == 0, "all decoders destroyed");
 }
 
-// Random and extreme input must not trip ggwave's assertions, which would abort an app.
+// Random and extreme input must not crash an app.
 void hostileInput() {
     std::mt19937 rng(1);
     std::normal_distribution<float> noise(0, 1);
     Decoder decoder({ std::begin(kProfiles), std::end(kProfiles) }, { 12, 24 });
     std::vector<Payload> out;
     std::vector<float> frame(1024);
-    for (const float level : { 0.0f, 1e-20f, 0.05f, 1.0f, 1e6f }) {
+    for (const float level : { 0.0f, 1e-20f, 0.05f, 1.0f, 1e6f, 1e38f, NAN }) {
         for (int i = 0; i < 400; ++i) {
             for (auto & s : frame) s = noise(rng) * level;
             decoder.decode(frame.data(), frame.size(), out);
@@ -118,6 +162,8 @@ void badArguments() {
 } // namespace
 
 int main() {
+    sameParityAsGgwave();
+    repairs();
     roundTrips();
     openCloseStress();
     hostileInput();

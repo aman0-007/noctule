@@ -83,6 +83,40 @@ class GgwaveModemTest {
     }
 
     @Test
+    fun faintBurstsAreHeard() {
+        val random = Random(3)
+        val decoded = (1..10).count {
+            val frame = TokenBody(9, 1234, random.nextInt(), random.nextBytes(8)).toFrame(7)
+            val room = (silence(random.nextInt(50, 150)) + modem.encode(frame.encode(), ModemProfile.BALANCED) + silence(300))
+                .withNoise(random, signalSeconds(ModemProfile.BALANCED, FrameClass.STANDARD), louderDb = 15)
+            listen(ModemProfile.BALANCED, FrameClass.STANDARD, room)
+                .any { Frame.decode(it.bytes) == FrameDecodeResult.Valid(frame) }
+        }
+        assertTrue(decoded >= 9, "decoded $decoded of 10")
+    }
+
+    @Test
+    fun repeatsThatAreTooFaintAloneAreHeardTogether() {
+        val random = Random(4)
+        var alone = 0
+        val together = (1..8).count {
+            val frame = TokenBody(9, 1234, random.nextInt(), random.nextBytes(8)).toFrame(7)
+            val burst = modem.encode(frame.encode(), ModemProfile.BALANCED)
+            open(ModemProfile.BALANCED, FrameClass.STANDARD).use { decoder ->
+                val heardAt = (1..4).firstOrNull {
+                    val room = (silence(random.nextInt(50, 150)) + burst + silence(300))
+                        .withNoise(random, signalSeconds(ModemProfile.BALANCED, FrameClass.STANDARD), louderDb = 18)
+                    decoder.reset()
+                    decoder.decode(room).any { Frame.decode(it.bytes) == FrameDecodeResult.Valid(frame) }
+                }
+                if (heardAt == 1) alone++
+                heardAt != null
+            }
+        }
+        assertTrue(together >= 6 && alone <= 4, "$together of 8 after repeats, $alone at once")
+    }
+
+    @Test
     fun chunkSizeDoesNotMatter() {
         val payload = Random(1).nextBytes(24)
         val pcm = modem.encode(payload, ModemProfile.FAST) + silence(300)
@@ -264,7 +298,6 @@ class GgwaveModemTest {
 
     @Test
     fun concurrentInstancesDoNotDisturbEachOther() {
-        // ggwave is configured through mutable globals; without the lock, profiles get mixed up.
         val pool = Executors.newFixedThreadPool(4)
         try {
             val jobs = (0 until 48).map { i ->
@@ -311,7 +344,7 @@ class GgwaveModemTest {
     @Test
     fun nativeErrorsBecomeModemExceptions() {
         val error = assertFailsWith<ModemException> { nativeCall { GgwaveNative.openDecoder(intArrayOf(99), intArrayOf(12)) } }
-        assertEquals("ggwave failed: unknown profile 99", error.message)
+        assertEquals("The modem failed: unknown profile 99", error.message)
         assertFailsWith<ModemException> { nativeCall { GgwaveNative.encode(0, ByteArray(65)) } }
     }
 
@@ -371,11 +404,11 @@ class GgwaveModemTest {
         return out
     }
 
-    /** White noise 6 dB louder than the signal across the full 24 kHz. */
-    private fun FloatArray.withNoise(random: Random, signalSeconds: Double): FloatArray {
+    /** White noise, across the full 24 kHz [louderDb] louder than the signal. */
+    private fun FloatArray.withNoise(random: Random, signalSeconds: Double, louderDb: Int = 6): FloatArray {
         val gaussian = random.asJavaRandom()
         val rms = sqrt(sumOf { (it * it).toDouble() } / (signalSeconds * 48_000))
-        return FloatArray(size) { this[it] + (gaussian.nextGaussian() * rms * 2).toFloat() }
+        return FloatArray(size) { this[it] + (gaussian.nextGaussian() * rms * 10.0.pow(louderDb / 20.0)).toFloat() }
     }
 
     /** Goertzel power over a window in the middle of the burst, tapered to limit leakage. */

@@ -166,17 +166,17 @@ A sender repeats until it is answered or its time is over. Each repeat is louder
 other repeat uses the slower `ROBUST` profile. Listeners hear both and answer in the profile they heard.
 
 `ackTurnaround` runs from when the modem delivers a token, so a modem must not deliver a payload before
-its burst has ended. Raw `ggwave` does, by up to 94 ms; `noctule-modem-ggwave` corrects for it.
+its burst has ended. `ggwave` itself does, by up to 94 ms.
 
 The second rule stops a waiting sender from mistaking the gap between a token and its ACK for a free channel.
 
 ## Echo tolerance
 
-Simulated `ggwave` v0.4.3 decodes out of 20, for 24-byte fixed-length frames at -6 dB broadband SNR.
+How many of 100 bursts are heard in a simulation, for 24-byte fixed-length frames at -6 dB broadband SNR.
 DRR is the direct-to-reverberant ratio. These are not measurements from real phones.
 
 | Profile | Airtime | No echo | RT60 0.5 s, DRR 6 dB | RT60 0.5 s, DRR 0 dB | RT60 0.8 s, DRR 0 dB |
 |---|---|---|---|---|---|
-| ROBUST | 2.11 s | 20 | 20 | 18 | 17 |
-| BALANCED | 1.41 s | 20 | 20 | 15 | 6 |
-| FAST | 0.70 s | 20 | 20 | 5 | 5 |
+| ROBUST | 2.11 s | 100 | 100 | 100 | 100 |
+| BALANCED | 1.41 s | 100 | 100 | 100 | 93 |
+| FAST | 0.70 s | 100 | 100 | 74 | 56 |

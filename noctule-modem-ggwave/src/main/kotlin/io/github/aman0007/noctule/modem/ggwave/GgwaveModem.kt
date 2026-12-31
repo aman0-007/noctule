@@ -10,7 +10,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.microseconds
 
 /**
- * [AcousticModem] backed by `ggwave` v0.4.3 in fixed-length mode. Thread-safe.
+ * [AcousticModem] that speaks the sound format of `ggwave` v0.4.3 with a fixed length. Thread-safe.
  *
  * The modem itself holds no native memory; decoders do. Closing the modem refuses new work, but
  * decoders already open keep working and must be closed by their owners.
@@ -25,7 +25,7 @@ public class GgwaveModem : AcousticModem {
         try {
             GgwaveNative.load()
         } catch (e: LinkageError) {
-            throw ModemException("The ggwave native library could not be loaded", e)
+            throw ModemException("The native modem library could not be loaded", e)
         }
     }
 
@@ -75,5 +75,5 @@ internal object GgwaveCapabilities : ModemCapabilities {
 internal inline fun <T> nativeCall(block: () -> T): T = try {
     block()
 } catch (e: RuntimeException) {
-    throw ModemException("ggwave failed: ${e.message}", e)
+    throw ModemException("The modem failed: ${e.message}", e)
 }

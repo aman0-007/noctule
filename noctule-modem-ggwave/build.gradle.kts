@@ -70,7 +70,6 @@ fun registerHostBuild(name: String, target: String, sanitize: String): TaskProvi
         inputs.dir("src/test/cpp")
         outputs.dir(outputDir)
         val out = outputDir.get().asFile.absolutePath
-        // No build type, so that assertions inside ggwave stay on.
         commandLine(
             "sh", "-c",
             "cmake -S src/main/cpp -B '$out' -DCMAKE_CXX_FLAGS='-O2 -g' -DNOCTULE_SANITIZE='$sanitize' && " +
@@ -112,7 +111,7 @@ afterEvaluate {
                 artifactId = project.name
                 pom {
                     name.set("Noctule Modem (ggwave)")
-                    description.set("Android near-ultrasonic acoustic modem backed by ggwave v0.4.3 for Noctule.")
+                    description.set("Android near-ultrasonic acoustic modem for Noctule, compatible with ggwave v0.4.3.")
                 }
             }
         }

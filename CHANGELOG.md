@@ -1,5 +1,12 @@
 # Changes
 
+## Next
+
+- Phones hear each other from further away: in simulations about twice as far, and more with voices or music
+  around. Faint repeats are added up until they can be read.
+- The sound has softer edges, with less that people could hear.
+- Works together with phones that have v0.2.1.
+
 ## v0.2.1
 
 - On Maven Central, npm and pub.dev, so JitPack is no longer needed. The Kotlin library is now

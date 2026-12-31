@@ -88,9 +88,8 @@ Tickets are also signed, so nobody can make a fake one, and each one stops worki
 
 ## Licence
 
-[Apache 2.0](LICENSE). Free to use, also in products that you sell. The sound engine is
-[ggwave](https://github.com/ggerganov/ggwave) by Georgi Gerganov, under the MIT licence
-([notices](THIRD_PARTY_NOTICES.md)).
+[Apache 2.0](LICENSE). Free to use, also in products that you sell. The sound format comes
+from [ggwave](https://github.com/ggerganov/ggwave) by Georgi Gerganov.
 
 <p align="center">
   <img src="docs/brand/logo-red-animated.svg" alt="" width="72">

@@ -130,7 +130,8 @@ class SessionOverGgwaveTest {
             val listener = MessageSession(modem, Port(room), Sensor, clock = clock, dispatcher = dispatcher)
             backgroundScope.launch { listener.messages().collect { heard += it } }
             val port = Port(room) { index, pcm ->
-                if (index == 0) pcm.fill(0f, (pcm.size * from).toInt(), (pcm.size * to).toInt())
+                val lost = (pcm.size * from).toInt() until (pcm.size * to).toInt()
+                if (index == 0) for (i in lost) pcm[i] = Random.nextFloat() * 0.01f // No room is perfectly silent.
             }
             val sender = MessageSession(modem, port, Sensor, clock = clock, random = Random(1), dispatcher = dispatcher)
 
