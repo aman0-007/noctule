@@ -48,6 +48,14 @@ jobs:
           gh run download "$run" --name noctule-release-apk --dir app
           mv app/*.apk website/noctule.apk
 
+      - name: Show the version of that app
+        run: |
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)
+          version=$("$aapt2" dump badging website/noctule.apk | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          test -n "$version"
+          sed -i "s/<!-- app version -->/Version $version/" website/index.html
+          grep -q "Version $version<" website/index.html
+
       - name: Add the pictures for shared links and iPhone home screens
         run: |
           cp docs/brand/social-preview.png website/preview.png
