@@ -153,7 +153,7 @@ internal class BatsView(context: Context, attributes: AttributeSet?) : View(cont
         canvas.restore()
     }
 
-    /** Sound that leaves the mouth, or comes to the ears. */
+    /** Sound that leaves the mouth, or comes to the ears. Open at the bottom, to stay clear of the title. */
     private fun drawRings(canvas: Canvas, x: Float, y: Float, time: Float, inward: Boolean) {
         val reach = max(width * 0.55f, height.toFloat())
         canvas.save()
@@ -162,7 +162,8 @@ internal class BatsView(context: Context, attributes: AttributeSet?) : View(cont
             val phase = (time * 0.7f + i.toFloat() / RINGS) % 1f
             val at = if (inward) 1 - phase else phase
             ring.alpha = (255 * 0.75f * (1 - at) * min(1f, phase * 5)).roundToInt()
-            canvas.drawCircle(x, y, reach * (0.2f + 0.8f * at), ring)
+            val radius = reach * (0.2f + 0.8f * at)
+            canvas.drawArc(x - radius, y - radius, x + radius, y + radius, 170f, 200f, false, ring)
         }
         canvas.restore()
     }
