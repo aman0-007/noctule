@@ -14,6 +14,7 @@
     <string name="noctule_ticket_title">Hold near the gate</string>
     <string name="noctule_ticket_message">Keep the two phones close until you see a tick.</string>
     <string name="noctule_ticket_sending">Sending your ticket</string>
+    <string name="noctule_ticket_listening">Listening for the gate</string>
     <string name="noctule_ticket_repeating">Trying again, a little louder</string>
     <string name="noctule_ticket_accepted">You\'re in</string>
     <string name="noctule_ticket_accepted_message">The gate has accepted your ticket.</string>

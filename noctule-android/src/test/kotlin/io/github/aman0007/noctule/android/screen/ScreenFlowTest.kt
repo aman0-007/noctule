@@ -46,6 +46,7 @@ class ScreenFlowTest {
         var problem: AudioProblem? = null
         val questions = mutableListOf<Boolean>()
         val seen = mutableListOf<Int>()
+        val scenes = mutableListOf<Scene>()
         private val dispatcher = StandardTestDispatcher(test.testScheduler)
         private val client = NoctuleClient(
             FakeModem(), port, InMemoryReplayStore(), MutableStateFlow(AudioDiagnostics()), MutableStateFlow(null),
@@ -54,7 +55,12 @@ class ScreenFlowTest {
         val flow = ScreenFlow(client, screen, ModemProfile.DEFAULT)
         val state get() = flow.state.value
         val title get() = state.title.id
-        private val watching = test.launch { flow.state.collect { seen += it.title.id } }
+        private val watching = test.launch {
+            flow.state.collect {
+                seen += it.title.id
+                if (scenes.lastOrNull() != it.scene) scenes += it.scene
+            }
+        }
         var running: Job = open()
 
         fun open(): Job = test.launch { flow.run { questions += it } }.also { running = it }
@@ -104,6 +110,9 @@ class ScreenFlowTest {
         assertEquals(Scene.YES, visitor.state.scene)
         assertEquals(ScreenResult.Verified, visitor.flow.result)
         assertTrue(visitor.running.isCompleted)
+
+        assertEquals(listOf(Scene.SPEAKING, Scene.HEARING, Scene.YES), visitor.scenes)
+        assertEquals(listOf(Scene.HEARING, Scene.YES, Scene.HEARING), gate.scenes)
 
         assertTrue(R.string.noctule_check_accepted in gate.seen)
         assertEquals(R.string.noctule_check_title, gate.title, "ready for the next one")
@@ -166,6 +175,7 @@ class ScreenFlowTest {
         for (student in listOf(first, second)) {
             assertEquals(ScreenResult.Verified, student.flow.result)
             assertEquals(R.string.noctule_presence_accepted, student.title)
+            assertEquals(listOf(Scene.HEARING, Scene.SPEAKING, Scene.HEARING, Scene.YES), student.scenes)
         }
 
         val late = open(presence(3))

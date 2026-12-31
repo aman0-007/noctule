@@ -34,8 +34,8 @@ internal data class Words(@param:StringRes val id: Int, val args: List<Any> = em
 
 private fun words(@StringRes id: Int, vararg args: Any) = Words(id, args.toList())
 
-/** What the bats do. */
-internal enum class Scene { SENDING, LISTENING, YES, NO, PAUSED }
+/** What this phone does. [CALLING] is a talk, with speaking and hearing in turns. */
+internal enum class Scene { SPEAKING, HEARING, CALLING, YES, NO, PAUSED }
 
 internal enum class ScreenButton(@param:StringRes val label: Int) {
     DONE(R.string.noctule_button_done),
@@ -147,7 +147,13 @@ internal class ScreenFlow(
     private suspend fun showTicket(screen: NoctuleScreen.ShowTicket): Boolean {
         states.value = sendingTicket()
         val answer = client.sendToken(screen.key, profile) { step ->
-            if (step.isRepeat) states.value = sendingTicket(R.string.noctule_ticket_repeating)
+            when (step) {
+                is SessionState.Transmitting -> states.value =
+                    sendingTicket(if (step.attempt > 1) R.string.noctule_ticket_repeating else R.string.noctule_ticket_sending)
+                is SessionState.AwaitingAck -> states.value =
+                    sendingTicket(R.string.noctule_ticket_listening, Scene.HEARING)
+                else -> Unit
+            }
         }
         return showAnswer(answer, R.string.noctule_ticket_accepted, R.string.noctule_ticket_accepted_message)
     }
@@ -156,8 +162,8 @@ internal class ScreenFlow(
         states.value = waitingForCall()
         val answer = client.waitForCall(screen.key, waitFor = 10.minutes, profile = profile) { step ->
             states.value = when (step) {
-                is SessionState.Transmitting, is SessionState.AwaitingAck ->
-                    waitingForCall(Scene.SENDING, R.string.noctule_presence_answering)
+                is SessionState.Transmitting -> waitingForCall(R.string.noctule_presence_answering, Scene.SPEAKING)
+                is SessionState.AwaitingAck -> waitingForCall(R.string.noctule_presence_answering)
                 else -> waitingForCall()
             }
         }
@@ -180,11 +186,10 @@ internal class ScreenFlow(
         return press() == ScreenButton.DONE
     }
 
-    private fun sendingTicket(status: Int = R.string.noctule_ticket_sending) = ScreenState(
-        Scene.SENDING, words(R.string.noctule_ticket_title), words(R.string.noctule_ticket_message), words(status),
-    )
+    private fun sendingTicket(status: Int = R.string.noctule_ticket_sending, scene: Scene = Scene.SPEAKING) =
+        ScreenState(scene, words(R.string.noctule_ticket_title), words(R.string.noctule_ticket_message), words(status))
 
-    private fun waitingForCall(scene: Scene = Scene.LISTENING, status: Int = R.string.noctule_presence_waiting) =
+    private fun waitingForCall(status: Int = R.string.noctule_presence_waiting, scene: Scene = Scene.HEARING) =
         ScreenState(
             scene, words(R.string.noctule_presence_title), words(R.string.noctule_presence_message), words(status),
         )
@@ -234,7 +239,7 @@ internal class ScreenFlow(
     }
 
     private fun readyForTickets() = ScreenState(
-        Scene.LISTENING, words(R.string.noctule_check_title), words(R.string.noctule_check_message), letInCount(),
+        Scene.HEARING, words(R.string.noctule_check_title), words(R.string.noctule_check_message), letInCount(),
     )
 
     private fun letInCount() = words(R.string.noctule_check_count, letIn.size)
@@ -292,7 +297,7 @@ internal class ScreenFlow(
         val isRunning = people.any { it.value == Presence.WAITING || it.value == Presence.CALLING }
         val state = when {
             isRunning -> ScreenState(
-                Scene.SENDING,
+                Scene.CALLING,
                 called?.let { words(R.string.noctule_attendance_calling, nameOf(it)) }
                     ?: words(R.string.noctule_attendance_title),
                 words(R.string.noctule_attendance_message), count,
@@ -355,9 +360,6 @@ internal class ScreenFlow(
 
     private val FailureReason.audioError: Throwable?
         get() = (this as? FailureReason.AudioUnavailable)?.cause ?: (this as? FailureReason.ModemError)?.cause
-
-    private val SessionState.isRepeat get() =
-        (this is SessionState.Transmitting && attempt > 1) || (this is SessionState.AwaitingAck && attempt > 1)
 
     private companion object {
         val SHOW_SUCCESS = 3.seconds

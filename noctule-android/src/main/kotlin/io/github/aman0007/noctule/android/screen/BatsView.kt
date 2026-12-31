@@ -5,33 +5,57 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
-import android.view.animation.LinearInterpolator
 import io.github.aman0007.noctule.android.R
-import kotlin.math.PI
-import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
-/** Eep, who talks, and Eeko, who listens, with the sound or the answer between them. */
+/**
+ * What this phone does right now. One bat while it only speaks or only listens. Both when two phones talk with each
+ * other, or have understood each other.
+ */
 internal class BatsView(context: Context, attributes: AttributeSet?) : View(context, attributes) {
-    var scene: Scene = Scene.LISTENING
+    /** Whether the bat of this phone is Eep, who starts the talking, or Eeko, who waits to hear something. */
+    var isEep = true
+
+    var scene: Scene = Scene.HEARING
         set(value) {
+            if (field != value) {
+                sign.value = 0f
+                sign.target = if (value == Scene.YES || value == Scene.NO) 1f else 0f
+            }
             field = value
-            invalidate()
+            both.target = if (value == Scene.CALLING || value == Scene.YES) 1f else 0f
+            eep.mood = when (value) {
+                Scene.SPEAKING, Scene.CALLING -> Mood.SPEAKING
+                Scene.HEARING -> Mood.HEARING
+                Scene.YES -> Mood.HAPPY
+                Scene.NO, Scene.PAUSED -> Mood.SAD
+            }
+            eeko.mood = if (value == Scene.CALLING) Mood.HEARING else eep.mood
+            // Waiting can take hours, and is slow enough to need only half of the frames.
+            val isCalm = value == Scene.HEARING || value == Scene.PAUSED
+            frameMillis = if (isCalm) 1000 / 30 else 1000 / 60
+            if (!clock.isStarted) step(null)
         }
 
     private val dp = resources.displayMetrics.density
-    private val eep = context.getDrawable(R.drawable.noctule_eep)!!
-    private val worriedEep = context.getDrawable(R.drawable.noctule_eep_worried)!!
-    private val eeko = context.getDrawable(R.drawable.noctule_eeko)!!
-    private val wave = stroke(R.color.noctule_accent, 4.5f * dp)
+    private val eep = Bat.eep()
+    private val eeko = Bat.eeko()
+
+    /** From 0, one bat in the middle, to 1, two bats side by side. */
+    private val both = Spring(0f)
+
+    /** Size of the tick or the cross. */
+    private val sign = Spring(0f)
+
+    private val ring = stroke(R.color.noctule_accent, 4 * dp)
     private val yes = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.noctule_yes) }
     private val no = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.noctule_no) }
-    private val sign = stroke(R.color.noctule_background, 4.5f)
+    private val mark = stroke(R.color.noctule_background, 4.5f)
     private val tick = Path().apply {
         moveTo(-9f, 1f)
         lineTo(-2.5f, 7.5f)
@@ -44,21 +68,33 @@ internal class BatsView(context: Context, attributes: AttributeSet?) : View(cont
         lineTo(-7f, 7f)
     }
 
-    /** From 0 to 1, over and over. Stands still if animations are turned off on the phone. */
-    private var time = 0f
+    private val openedAt = SystemClock.uptimeMillis()
+    private var drawnAt = openedAt
+    private var frameMillis = 1000 / 60
+
+    /** Does not run if animations are turned off on the phone. Everything stands still then. */
     private val clock = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1_600
         repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
         addUpdateListener {
-            time = it.animatedValue as Float
-            invalidate()
+            val passed = SystemClock.uptimeMillis() - drawnAt
+            // Leaves room for frames that come a little early.
+            if (it.isStarted && passed >= frameMillis - 4) step(min(passed, LONGEST_STEP) / 1000f)
         }
+    }
+
+    private fun step(seconds: Float?) {
+        drawnAt = SystemClock.uptimeMillis()
+        eep.step(seconds)
+        eeko.step(seconds)
+        both.step(seconds)
+        sign.step(seconds)
+        invalidate()
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if (isVisible) clock.start() else clock.cancel()
+        if (!clock.isStarted) step(null)
     }
 
     override fun onDetachedFromWindow() {
@@ -68,65 +104,75 @@ internal class BatsView(context: Context, attributes: AttributeSet?) : View(cont
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        setMeasuredDimension(width, resolveSize((batWidth(width) * BAT_SHAPE + 56 * dp).roundToInt(), heightMeasureSpec))
+        val height = batWidth(width, both = 0f) * BAT_SHAPE + 32 * dp
+        setMeasuredDimension(width, resolveSize(height.roundToInt(), heightMeasureSpec))
     }
 
-    private fun batWidth(width: Int) = min(width * 0.41f, 150 * dp)
+    private fun batWidth(width: Int, both: Float): Float {
+        val alone = min(width * 0.6f, 190 * dp)
+        val beside = min(width * 0.41f, 150 * dp)
+        return alone + (beside - alone) * both
+    }
 
     override fun onDraw(canvas: Canvas) {
-        val batWidth = batWidth(width)
-        val gap = min(width - 2 * batWidth, 80 * dp)
+        val time = (drawnAt - openedAt) / 1000f
+        val both = both.value.coerceIn(0f, 1.1f)
+        val batWidth = batWidth(width, both)
         val middle = width / 2f
         val centre = height / 2f
-        val talker = if (scene == Scene.NO || scene == Scene.PAUSED) worriedEep else eep
-        draw(canvas, talker, middle - gap / 2 - batWidth / 2, centre + lift(talks = true), batWidth)
-        draw(canvas, eeko, middle + gap / 2 + batWidth / 2, centre + lift(talks = false), batWidth)
+        val apart = (batWidth + min(width - 2 * batWidth, 80 * dp)) / 2 * both
+        val top = centre - batWidth * BAT_SHAPE / 2
+        val mouth = top + batWidth / Bat.WIDTH * Bat.MOUTH_Y
+
         when (scene) {
-            Scene.SENDING -> drawWaves(canvas, middle, centre, strength = 1f)
-            Scene.LISTENING -> drawWaves(canvas, middle, centre, strength = 0.4f)
+            Scene.SPEAKING -> drawRings(canvas, middle, mouth, time, inward = false)
+            Scene.HEARING -> drawRings(canvas, middle, mouth, time, inward = true)
+            Scene.CALLING -> drawRings(canvas, middle - apart, mouth, time, inward = false)
+            else -> Unit
+        }
+        // The other bat comes from behind this one.
+        if (both > 0.02f) draw(canvas, time, !isEep, middle, apart, top, batWidth, size = min(1f, both))
+        draw(canvas, time, isEep, middle, apart, top, batWidth, size = 1f)
+        when (scene) {
             Scene.YES -> drawSign(canvas, middle, centre, yes, tick)
-            Scene.NO -> drawSign(canvas, middle, centre, no, cross)
-            Scene.PAUSED -> Unit
+            Scene.NO -> drawSign(canvas, middle + batWidth * 0.33f, top + 20 * dp, no, cross)
+            else -> Unit
         }
     }
 
-    /** Eep bobs while talking, Eeko breathes slowly, and both hop for joy. */
-    private fun lift(talks: Boolean): Float {
-        val swing = sin(2 * PI * time).toFloat()
-        return dp * when (scene) {
-            Scene.SENDING -> if (talks) 5 * swing else 2 * swing
-            Scene.LISTENING -> if (talks) 0f else 2.5f * swing
-            Scene.YES -> -11 * abs(swing)
-            Scene.NO, Scene.PAUSED -> 0f
-        }
-    }
-
-    private fun draw(canvas: Canvas, bat: Drawable, x: Float, y: Float, width: Float) {
-        val height = width * BAT_SHAPE
+    private fun draw(
+        canvas: Canvas, time: Float, isEep: Boolean, middle: Float, apart: Float, top: Float, width: Float, size: Float,
+    ) {
+        val scale = width / Bat.WIDTH
         canvas.save()
-        canvas.translate(x - width / 2, y - height / 2)
-        bat.setBounds(0, 0, width.roundToInt(), height.roundToInt())
-        bat.draw(canvas)
+        canvas.translate(middle + (if (isEep) -apart else apart) - width / 2, top)
+        canvas.scale(scale, scale)
+        canvas.scale(size, size, Bat.WIDTH / 2, Bat.HEIGHT / 2)
+        // The two do not move in step.
+        (if (isEep) eep else eeko).draw(canvas, if (isEep) time else time + 0.35f)
         canvas.restore()
     }
 
-    /** Three arcs that light up one after the other, away from Eep. */
-    private fun drawWaves(canvas: Canvas, x: Float, y: Float, strength: Float) {
-        for (i in 0..2) {
-            val lit = 0.5f + 0.5f * sin(2 * PI * (time - i / 4f) + PI / 2).toFloat()
-            wave.alpha = (255 * strength * (0.25f + 0.75f * lit)).roundToInt()
-            val radius = (13 + 11 * i) * dp
-            val left = x - 24 * dp
-            canvas.drawArc(left - radius, y - radius, left + radius, y + radius, -38f, 76f, false, wave)
+    /** Sound that leaves the mouth, or comes to the ears. */
+    private fun drawRings(canvas: Canvas, x: Float, y: Float, time: Float, inward: Boolean) {
+        val reach = max(width * 0.55f, height.toFloat())
+        canvas.save()
+        canvas.clipRect(0, 0, width, height)
+        for (i in 0 until RINGS) {
+            val phase = (time * 0.7f + i.toFloat() / RINGS) % 1f
+            val at = if (inward) 1 - phase else phase
+            ring.alpha = (255 * 0.75f * (1 - at) * min(1f, phase * 5)).roundToInt()
+            canvas.drawCircle(x, y, reach * (0.2f + 0.8f * at), ring)
         }
+        canvas.restore()
     }
 
     private fun drawSign(canvas: Canvas, x: Float, y: Float, circle: Paint, shape: Path) {
         canvas.save()
         canvas.translate(x, y)
-        canvas.scale(dp, dp)
+        canvas.scale(dp * sign.value, dp * sign.value)
         canvas.drawCircle(0f, 0f, 21f, circle)
-        canvas.drawPath(shape, sign)
+        canvas.drawPath(shape, mark)
         canvas.restore()
     }
 
@@ -140,6 +186,10 @@ internal class BatsView(context: Context, attributes: AttributeSet?) : View(cont
 
     private companion object {
         /** Height of a bat for each unit of width. */
-        const val BAT_SHAPE = 128f / 200
+        const val BAT_SHAPE = Bat.HEIGHT / Bat.WIDTH
+        const val RINGS = 4
+
+        /** After a pause the bats go on slowly instead of jumping. In milliseconds. */
+        const val LONGEST_STEP = 34L
     }
 }

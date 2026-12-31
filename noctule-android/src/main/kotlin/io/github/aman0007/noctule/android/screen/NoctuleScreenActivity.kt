@@ -38,6 +38,8 @@ internal class NoctuleScreenActivity : Activity() {
         setContentView(R.layout.noctule_screen)
         fitWindow()
         showHeader(opening.screen)
+        findViewById<BatsView>(R.id.noctule_bats).isEep =
+            opening.screen is NoctuleScreen.ShowTicket || opening.screen is NoctuleScreen.TakeAttendance
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         opening.close = ::finish
         scope.launch { opening.flow.state.collect { show(it) } }
