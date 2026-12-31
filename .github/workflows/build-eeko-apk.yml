@@ -49,7 +49,20 @@ jobs:
       - name: Wait until the SDK is on Maven Central
         run: .github/scripts/wait-for-sdk.sh noctule-eeko
 
+      - name: Prepare the app's signing key
+        env:
+          APP_SIGNING_KEY: ${{ secrets.APP_SIGNING_KEY }}
+        run: |
+          if [ -n "$APP_SIGNING_KEY" ]; then
+            base64 --decode <<< "$APP_SIGNING_KEY" > "$RUNNER_TEMP/app-key.p12"
+            echo "APP_SIGNING_FILE=$RUNNER_TEMP/app-key.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Without the secret APP_SIGNING_KEY this app cannot update an installed one, see RELEASING.md."
+          fi
+
       - name: Test, lint and build debug & release APKs
+        env:
+          APP_SIGNING_PASSWORD: ${{ secrets.APP_SIGNING_PASSWORD }}
         run: |
           ./gradlew \
             :noctule-eeko:testDebugUnitTest \

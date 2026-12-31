@@ -48,6 +48,27 @@ Token**. It shows a username and a password once.
 | `MAVEN_CENTRAL_USERNAME` | The username from the token |
 | `MAVEN_CENTRAL_PASSWORD` | The password from the token |
 
+## Once: the app
+
+Android installs an update only if it has the same signature as the app on the phone. In an empty folder, make the
+app's key. It asks for a new password a few times; use the same one everywhere:
+
+```sh
+openssl req -x509 -newkey rsa:4096 -days 10000 -subj "/CN=Noctule" -keyout key.pem -out certificate.pem
+openssl pkcs12 -export -name noctule -inkey key.pem -in certificate.pem -out noctule-app-key.p12
+base64 -w0 noctule-app-key.p12 > noctule-app-key.txt
+```
+
+Add two secrets, in the same place as above:
+
+| Name | Value |
+|---|---|
+| `APP_SIGNING_KEY` | Everything in `noctule-app-key.txt` |
+| `APP_SIGNING_PASSWORD` | The password |
+
+Keep `noctule-app-key.p12` and its password somewhere safe, and delete the other files. If they are lost, nobody can
+update the app without uninstalling it first.
+
 ## Once: npm and pub.dev
 
 Both take the very first version only from a person. Do this after that version is on Maven Central, because the

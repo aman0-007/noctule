@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.aman0007.noctule.eeko"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 6
-        versionName = "2.0"
+        versionCode = 7
+        versionName = "2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -27,13 +27,24 @@ android {
         getByName("test").kotlin.srcDir("../noctule-core/src/test/kotlin/io/github/aman0007/noctule/core/fakes")
     }
 
+    // Android installs an update only if it is signed with the same key as the app it replaces.
+    // GitHub Actions has that key, see RELEASING.md. Other builds use this computer's debug key.
+    val releaseKey = System.getenv("APP_SIGNING_FILE")?.takeIf { it.isNotEmpty() }?.let { path ->
+        signingConfigs.create("release") {
+            storeFile = file(path)
+            storeType = "PKCS12"
+            storePassword = System.getenv("APP_SIGNING_PASSWORD")
+            keyAlias = "noctule"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Test app only: signed with the local debug key so that it can be sideloaded.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = releaseKey ?: signingConfigs.getByName("debug")
         }
     }
 
