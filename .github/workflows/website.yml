@@ -48,6 +48,11 @@ jobs:
           gh run download "$run" --name noctule-release-apk --dir app
           mv app/*.apk website/noctule.apk
 
+      - name: Add the pictures for shared links and iPhone home screens
+        run: |
+          cp docs/brand/social-preview.png website/preview.png
+          cp docs/brand/icon.png website/icon.png
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3

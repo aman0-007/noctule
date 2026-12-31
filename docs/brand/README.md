@@ -1,6 +1,6 @@
 # Logos and bats
 
-Use these when you write or talk about Noctule. `social-preview.png` is the picture that links to the project show, and
+Use these when you write or talk about Noctule. `social-preview.png` is the picture that links to the project and the website show, and
 `app.gif` shows the app passing a message.
 
 The others have no background, except `icon` and the banner.
