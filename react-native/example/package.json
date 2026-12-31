@@ -10,7 +10,7 @@
   "dependencies": {
     "react": "19.3.0",
     "react-native": "0.89.0",
-    "react-native-noctule": "file:../react-native-noctule-0.2.1.tgz"
+    "react-native-noctule": "file:../react-native-noctule-0.3.0.tgz"
   },
   "devDependencies": {
     "@react-native-community/cli": "21.1.2",

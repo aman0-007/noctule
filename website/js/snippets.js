@@ -1,6 +1,6 @@
 export const snippets = [
   { name: 'Install', code: `// Kotlin, in app/build.gradle.kts
-implementation("io.github.aman0-007:noctule-android:0.2.1")
+implementation("io.github.aman0-007:noctule-android:0.3.0")
 
 // Flutter
 flutter pub add noctule
@@ -19,6 +19,17 @@ when (noctule.send("Hello")) {
     SendResult.ChannelBusy -> show("Too noisy, try again")
     else -> show("Check the microphone and speaker")
 }` },
+  { name: 'Ready-made screen', code: `// Kotlin, in your activity
+val gate = registerForActivityResult(OpenNoctuleScreen()) { result ->
+    if (result == ScreenResult.Verified) show("Welcome!")
+}
+gate.launch(NoctuleScreen.ShowTicket(ticketKey, title = "Harbour Nights"))
+
+// Flutter
+await noctule.openScreen(NoctuleScreen.showTicket(ticketKey, title: 'Harbour Nights'));
+
+// React Native
+await Noctule.openScreen({ type: 'showTicket', key: ticketKey, title: 'Harbour Nights' });` },
   { name: 'Ticket', code: `// Visitor's phone
 val result = noctule.sendToken(ticketKey)
 

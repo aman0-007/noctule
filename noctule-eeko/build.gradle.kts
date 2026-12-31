@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.aman0007.noctule.eeko"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 7
-        versionName = "2.1"
+        versionCode = 8
+        versionName = "2.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -61,7 +61,7 @@ kotlin {
     }
 }
 
-val sdkVersion = "0.2.1"
+val sdkVersion = "0.3.0"
 
 dependencies {
     // The SDK's modules, straight, as an app does that wants more control than NoctuleClient gives.

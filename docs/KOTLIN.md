@@ -14,7 +14,7 @@ android {
 }
 
 dependencies {
-    implementation("io.github.aman0-007:noctule-android:0.2.1")
+    implementation("io.github.aman0-007:noctule-android:0.3.0")
 }
 ```
 
@@ -234,7 +234,7 @@ Read [Before you go live](GOING_LIVE.md). R8 and ProGuard need no extra rules.
 | `noctule-auth` | Keys, signatures and the list of used tickets |
 
 ```kotlin
-implementation("io.github.aman0-007:noctule-audio:0.2.1")
+implementation("io.github.aman0-007:noctule-audio:0.3.0")
 ```
 
 The same library is on [JitPack](https://jitpack.io/#aman0-007/noctule), with another address. The version starts with a `v`:
@@ -244,5 +244,5 @@ The same library is on [JitPack](https://jitpack.io/#aman0-007/noctule), with an
 maven("https://jitpack.io")
 
 // app/build.gradle.kts
-implementation("com.github.aman0-007.noctule:noctule-android:v0.2.1")
+implementation("com.github.aman0-007.noctule:noctule-android:v0.3.0")
 ```

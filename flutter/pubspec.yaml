@@ -1,6 +1,6 @@
 name: noctule
 description: Send texts and offline tickets between nearby phones with near-ultrasonic sound. Android only.
-version: 0.2.1
+version: 0.3.0
 homepage: https://aman0-007.github.io/noctule/
 repository: https://github.com/aman0-007/noctule/tree/main/flutter
 topics: [audio, offline, proximity, tickets, ultrasound]

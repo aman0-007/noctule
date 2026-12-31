@@ -1,4 +1,4 @@
-## Next
+## 0.3.0
 
 - `openScreen`: a ready-made screen for tickets and attendance.
 - Phones hear each other from further away.

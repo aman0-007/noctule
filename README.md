@@ -42,7 +42,7 @@ Pick what your app is made with. Each guide takes you from nothing to a first me
 
 | | Install | Send | |
 |---|---|---|---|
-| **Kotlin** | `implementation("io.github.aman0-007:noctule-android:0.2.1")` | `noctule.send("Hello")` | **[Kotlin guide →](docs/KOTLIN.md)** |
+| **Kotlin** | `implementation("io.github.aman0-007:noctule-android:0.3.0")` | `noctule.send("Hello")` | **[Kotlin guide →](docs/KOTLIN.md)** |
 | **Flutter** | `flutter pub add noctule` | `noctule.send('Hello')` | **[Flutter guide →](flutter/README.md)** |
 | **React Native** | `npm install react-native-noctule` | `Noctule.send('Hello')` | **[React Native guide →](react-native/README.md)** |
 
