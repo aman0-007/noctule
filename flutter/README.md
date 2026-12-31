@@ -104,6 +104,11 @@ That is all. The package brings the microphone permission with it.
 | Keep trying for longer than 20 seconds | `send(text, tryFor: const Duration(minutes: 1))` |
 | Check the phone before you start | `(await noctule.preflight())?.advice`, for example "Disconnect your headphones" |
 | Know when a phone call pauses listening | `noctule.interruptions()` |
+| Hear only your own app's texts | `noctule.configure(channel: 42)` |
+| Get through in a hall that echoes | `noctule.configure(profile: SoundProfile.robust)`, on all phones. It is slower |
+| Play more quietly | `noctule.configure(volume: 0.5)` |
+
+Put all settings in one `configure` call, because each call starts from the defaults.
 
 A text can hold 280 English letters, or about 90 Hindi ones. Long texts take about 4 seconds for each 35 letters.
 
@@ -157,6 +162,11 @@ noctule.rollCall([issuerKey], classList).listen((event) {
 ```
 
 A ticket lets someone in once. For a pass that may be used again, pass `singleUse: false`.
+
+With several gates, upload the used tickets with `noctule.unsynced()` and `noctule.markSynced(…)`.
+[How to sync gates](https://github.com/aman0-007/noctule/blob/main/docs/GOING_LIVE.md#syncing-several-gates).
+
+To try tickets before your server is ready, `noctule.deriveKey(issuerKey, 42)` makes one on the phone.
 
 ## If something does not work
 

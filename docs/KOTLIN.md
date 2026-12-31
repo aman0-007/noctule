@@ -97,6 +97,9 @@ the library, and every call is safe on the main thread.
 | Keep trying for longer than 20 seconds | `send(text, tryFor = 60.seconds)` |
 | Check the phone before you start | `noctule.preflight()?.advice`, for example "Disconnect your headphones" |
 | Know when a phone call pauses listening | `noctule.listeningInterruption` |
+| Hear only your own app's texts | `NoctuleClient(context, NoctuleConfig(messages = MessageConfig(channel = 42)))` |
+| Get through in a hall that echoes | `MessageConfig(profile = ModemProfile.ROBUST)`, on all phones. It is slower |
+| Play more quietly | `NoctuleConfig(audio = AudioConfig(targetVolume = 0.5f))` |
 
 A text can hold 280 English letters, or about 90 Hindi ones. Long texts take about 4 seconds for each 35 letters.
 
@@ -161,6 +164,9 @@ noctule.rollCall(keys, domainId = 1, subjectIds = classList).collect { event ->
 
 A ticket lets someone in once. For a pass that may be used again, add `policy = RedemptionPolicy.MultiUse`.
 
+With several gates, upload the used tickets from `noctule.replayStore`.
+[How to sync gates](GOING_LIVE.md#syncing-several-gates).
+
 ## If something does not work
 
 | What you see | What to do |
@@ -175,8 +181,7 @@ A ticket lets someone in once. For a pass that may be used again, add `policy = 
 
 Read [Before you go live](GOING_LIVE.md). R8 and ProGuard need no extra rules.
 
-<details>
-<summary><b>Only want a part of it?</b></summary>
+## Only want a part of it, or use JitPack?
 
 `noctule-android` brings everything. You can also use the parts alone, in the same way as the
 [Noctule app](../noctule-eeko/README.md):
@@ -192,4 +197,12 @@ Read [Before you go live](GOING_LIVE.md). R8 and ProGuard need no extra rules.
 implementation("io.github.aman0-007:noctule-audio:0.2.1")
 ```
 
-</details>
+The same library is on [JitPack](https://jitpack.io/#aman0-007/noctule), with another address. The version starts with a `v`:
+
+```kotlin
+// settings.gradle.kts, under repositories
+maven("https://jitpack.io")
+
+// app/build.gradle.kts
+implementation("com.github.aman0-007.noctule:noctule-android:v0.2.1")
+```

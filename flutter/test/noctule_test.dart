@@ -12,7 +12,8 @@ class FakeAndroid {
   final cancelled = <Object?>[];
   bool refuseSettings = false;
 
-  TestDefaultBinaryMessenger get _messenger => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  TestDefaultBinaryMessenger get _messenger =>
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   void attach() => _messenger.setMockMethodCallHandler(channel, (call) async {
         switch (call.method) {
@@ -20,10 +21,15 @@ class FakeAndroid {
             final started = call.arguments as Map<Object?, Object?>;
             final id = started['id']! as int;
             final method = started['method']! as String;
-            calls.add((id: id, method: method, arguments: started['arguments']! as Map<Object?, Object?>));
+            calls.add((
+              id: id,
+              method: method,
+              arguments: started['arguments']! as Map<Object?, Object?>
+            ));
             if (method == 'configure') {
               unawaited(refuseSettings
-                  ? emit(id, 'error', {'code': 'invalidArgument', 'message': 'no'})
+                  ? emit(
+                      id, 'error', {'code': 'invalidArgument', 'message': 'no'})
                   : emit(id, 'done'));
             }
           case 'cancel':
@@ -36,9 +42,11 @@ class FakeAndroid {
 
   void detach() => _messenger.setMockMethodCallHandler(channel, null);
 
-  Future<void> emit(int id, String type, [Object? value]) => _messenger.handlePlatformMessage(
+  Future<void> emit(int id, String type, [Object? value]) =>
+      _messenger.handlePlatformMessage(
         'noctule',
-        const StandardMethodCodec().encodeMethodCall(MethodCall('event', {'id': id, 'type': type, 'value': value})),
+        const StandardMethodCodec().encodeMethodCall(
+            MethodCall('event', {'id': id, 'type': type, 'value': value})),
         (_) {},
       );
 
@@ -53,7 +61,11 @@ void main() {
   final android = FakeAndroid();
   final noctule = Noctule.instance;
   const issuer = IssuerKey(domainId: 7, secret: 'c2VjcmV0');
-  const key = TokenKey(domainId: 7, subjectId: 281474976710655, secret: 'c2VjcmV0', validUntil: 99);
+  const key = TokenKey(
+      domainId: 7,
+      subjectId: 281474976710655,
+      secret: 'c2VjcmV0',
+      validUntil: 99);
 
   setUp(() {
     android.calls.clear();
@@ -61,7 +73,8 @@ void main() {
     android.attach();
   });
 
-  Matcher fails(NoctuleErrorCode code) => throwsA(isA<NoctuleException>().having((it) => it.code, 'code', code));
+  Matcher fails(NoctuleErrorCode code) =>
+      throwsA(isA<NoctuleException>().having((it) => it.code, 'code', code));
 
   test('the first call ends whatever a hot restart left behind', () async {
     unawaited(noctule.stop());
@@ -71,10 +84,13 @@ void main() {
 
   test('a text reports progress and its result', () async {
     final steps = <String>[];
-    final sending = noctule.send('hi', onProgress: (it) => steps.add('${it.step.name} ${it.attempt}'));
+    final sending = noctule.send('hi',
+        onProgress: (it) => steps.add('${it.step.name} ${it.attempt}'));
     final id = await android.started('send');
-    expect(android.calls.last.arguments, {'text': 'hi', 'waitForReply': true, 'tryForMs': 20000});
-    await android.emit(id, 'value', {'step': 'playing', 'attempt': 2, 'part': 1, 'parts': 1});
+    expect(android.calls.last.arguments,
+        {'text': 'hi', 'waitForReply': true, 'tryForMs': 20000});
+    await android.emit(
+        id, 'value', {'step': 'playing', 'attempt': 2, 'part': 1, 'parts': 1});
     await android.emit(id, 'done', {'status': 'delivered', 'error': null});
     expect((await sending).status, SendStatus.delivered);
     expect(steps, ['playing 2']);
@@ -112,23 +128,28 @@ void main() {
   test('a stream that is cancelled at once never starts', () async {
     await noctule.messages().listen((_) {}).cancel();
     await pumpEventQueue();
-    expect(android.calls.where((call) => call.method == 'messages').length, android.cancelled.length);
+    expect(android.calls.where((call) => call.method == 'messages').length,
+        android.cancelled.length);
   });
 
   test('stop ends streams quietly and fails calls', () async {
     final listening = noctule.messages().toList();
     final sending = noctule.send('hi');
-    final sendingFails = expectLater(sending, fails(NoctuleErrorCode.cancelled));
+    final sendingFails =
+        expectLater(sending, fails(NoctuleErrorCode.cancelled));
     for (final method in ['messages', 'send']) {
-      await android.emit(await android.started(method), 'error', {'code': 'cancelled', 'message': ''});
+      await android.emit(await android.started(method), 'error',
+          {'code': 'cancelled', 'message': ''});
     }
     expect(await listening, isEmpty);
     await sendingFails;
   });
 
   test('a stream passes on real errors', () async {
-    final listening = expectLater(noctule.messages(), emitsInOrder([emitsError(isA<NoctuleException>()), emitsDone]));
-    await android.emit(await android.started('messages'), 'error', {'code': 'busy', 'message': 'busy'});
+    final listening = expectLater(noctule.messages(),
+        emitsInOrder([emitsError(isA<NoctuleException>()), emitsDone]));
+    await android.emit(await android.started('messages'), 'error',
+        {'code': 'busy', 'message': 'busy'});
     await listening;
   });
 
@@ -138,16 +159,20 @@ void main() {
     final arguments = android.calls.last.arguments;
     expect(arguments['subjectIds'], [1, 2]);
     expect((arguments['keys']! as List<Object?>).single, issuer.toJson());
-    await android.emit(id, 'value', {'type': 'calling', 'subjectId': 1, 'round': 1});
-    await android.emit(id, 'value', {'type': 'accepted', 'subjectId': 1, 'token': 'dG9r'});
+    await android
+        .emit(id, 'value', {'type': 'calling', 'subjectId': 1, 'round': 1});
+    await android.emit(
+        id, 'value', {'type': 'accepted', 'subjectId': 1, 'token': 'dG9r'});
     await android.emit(id, 'value', {'type': 'missing', 'subjectId': 2});
     await android.emit(id, 'done');
-    expect((await events).map((it) => '${it.type.name} ${it.subjectId}'), ['calling 1', 'accepted 1', 'missing 2']);
+    expect((await events).map((it) => '${it.type.name} ${it.subjectId}'),
+        ['calling 1', 'accepted 1', 'missing 2']);
   });
 
   test('each trigger asks for one challenge, until the gate closes', () async {
     final button = StreamController<void>.broadcast();
-    final gate = noctule.listenForChallenges([issuer], button.stream).listen((_) {});
+    final gate =
+        noctule.listenForChallenges([issuer], button.stream).listen((_) {});
     final id = await android.started('listenForChallenges');
     button.add(null);
     await pumpEventQueue();
@@ -165,7 +190,8 @@ void main() {
 
   test('refused settings do not break later calls', () async {
     android.refuseSettings = true;
-    await expectLater(noctule.configure(channel: 70000), fails(NoctuleErrorCode.invalidArgument));
+    await expectLater(noctule.configure(channel: 70000),
+        fails(NoctuleErrorCode.invalidArgument));
     android.refuseSettings = false;
     final ready = noctule.preflight();
     await android.emit(await android.started('preflight'), 'done');
@@ -175,7 +201,8 @@ void main() {
   test('other systems get a clear error', () async {
     android.detach();
     await expectLater(noctule.send('hi'), fails(NoctuleErrorCode.unsupported));
-    await expectLater(noctule.requestMicrophone(), fails(NoctuleErrorCode.unsupported));
+    await expectLater(
+        noctule.requestMicrophone(), fails(NoctuleErrorCode.unsupported));
     await expectLater(noctule.messages(), emitsError(isA<NoctuleException>()));
   });
 }

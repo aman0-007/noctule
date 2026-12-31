@@ -7,6 +7,7 @@ One tag publishes a version everywhere:
 | Kotlin library | [Maven Central](https://central.sonatype.com/artifact/io.github.aman0-007/noctule-android) |
 | Flutter package | [pub.dev](https://pub.dev/packages/noctule) |
 | React Native package | [npm](https://www.npmjs.com/package/react-native-noctule) |
+| Kotlin library again, for those who use it from there | [JitPack](https://jitpack.io/#aman0-007/noctule) |
 | Notes from `CHANGELOG.md` | [GitHub releases](https://github.com/aman0-007/noctule/releases) |
 
 A published version can never be changed or replaced. If something is wrong with it, publish the next one.

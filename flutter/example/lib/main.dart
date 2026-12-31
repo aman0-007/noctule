@@ -6,7 +6,8 @@ import 'package:noctule/noctule.dart';
 void main() => runApp(const ExampleApp());
 
 /// For this example only. In a real app the server keeps this key, and each phone gets its own ticket key.
-const issuer = IssuerKey(domainId: 1, secret: 'bm9jdHVsZS1leGFtcGxlLWtleS1kby1ub3QtdXNlLWl0IQ==');
+const issuer = IssuerKey(
+    domainId: 1, secret: 'bm9jdHVsZS1leGFtcGxlLWtleS1kby1ub3QtdXNlLWl0IQ==');
 
 class ExampleApp extends StatelessWidget {
   const ExampleApp({super.key});
@@ -63,7 +64,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> run(Future<void> Function() action) async {
     try {
-      if (!await noctule.requestMicrophone()) return say('Allow the microphone in the app settings.');
+      if (!await noctule.requestMicrophone()) {
+        return say('Allow the microphone in the app settings.');
+      }
       await action();
     } on NoctuleException catch (error) {
       say(error.message);
@@ -71,7 +74,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void showProgress(SendProgress progress) {
-    if (progress.step == SendStep.playing) say(progress.attempt == 1 ? 'Playing…' : 'Trying again (${progress.attempt})');
+    if (progress.step == SendStep.playing) {
+      say(progress.attempt == 1
+          ? 'Playing…'
+          : 'Trying again (${progress.attempt})');
+    }
   }
 
   Future<void> sendText() => run(() async {
@@ -87,7 +94,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> showTicket() => run(() async {
         await stopListening();
-        final key = await noctule.deriveKey(issuer, int.tryParse(ticket.text) ?? 0);
+        final key =
+            await noctule.deriveKey(issuer, int.tryParse(ticket.text) ?? 0);
         final result = await noctule.sendToken(key, onProgress: showProgress);
         say(switch (result.status) {
           TicketStatus.verified => 'Welcome!',
@@ -98,11 +106,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         });
       });
 
-  Future<void> listenTo<T>(String name, Stream<T> stream, void Function(T) onEvent) => run(() async {
+  Future<void> listenTo<T>(
+          String name, Stream<T> stream, void Function(T) onEvent) =>
+      run(() async {
         await stopListening();
         final subscription = stream.listen(
           onEvent,
-          onError: (Object error) => say(error is NoctuleException ? error.message : '$error'),
+          onError: (Object error) =>
+              say(error is NoctuleException ? error.message : '$error'),
           onDone: () => setState(() => listening = listeningFor = null),
         );
         setState(() {
@@ -117,12 +128,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await old?.cancel();
   }
 
-  void toggle<T>(String name, Stream<T> Function() stream, void Function(T) onEvent) =>
-      listeningFor == name ? stopListening() : listenTo(name, stream(), onEvent);
+  void toggle<T>(
+          String name, Stream<T> Function() stream, void Function(T) onEvent) =>
+      listeningFor == name
+          ? stopListening()
+          : listenTo(name, stream(), onEvent);
 
   void onGateEvent(GateEvent event) {
-    if (event.type == GateEventType.accepted) say('Let in ticket ${event.subjectId}');
-    if (event.type == GateEventType.alreadyUsed) say('Ticket ${event.subjectId} was already used');
+    if (event.type == GateEventType.accepted) {
+      say('Let in ticket ${event.subjectId}');
+    }
+    if (event.type == GateEventType.alreadyUsed) {
+      say('Ticket ${event.subjectId} was already used');
+    }
   }
 
   @override
@@ -131,23 +149,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         body: SafeArea(
           child: Column(
             children: [
-              row(text, 'Text', FilledButton(onPressed: sendText, child: const Text('Send'))),
-              row(ticket, 'Ticket number', FilledButton(onPressed: showTicket, child: const Text('Show ticket'))),
+              row(text, 'Text',
+                  FilledButton(onPressed: sendText, child: const Text('Send'))),
+              row(
+                  ticket,
+                  'Ticket number',
+                  FilledButton(
+                      onPressed: showTicket, child: const Text('Show ticket'))),
               SwitchListTile(
                 title: const Text('Hear texts'),
                 value: listeningFor == 'texts',
-                onChanged: (_) => toggle('texts', noctule.messages, (text) => say('Heard: $text')),
+                onChanged: (_) => toggle(
+                    'texts', noctule.messages, (text) => say('Heard: $text')),
               ),
               SwitchListTile(
                 title: const Text('Check tickets'),
                 value: listeningFor == 'tickets',
-                onChanged: (_) => toggle('tickets', () => noctule.listen([issuer]), onGateEvent),
+                onChanged: (_) => toggle(
+                    'tickets', () => noctule.listen([issuer]), onGateEvent),
               ),
               const Divider(),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.all(16),
-                  children: [for (final line in log) Text(line, style: Theme.of(context).textTheme.bodyLarge)],
+                  children: [
+                    for (final line in log)
+                      Text(line, style: Theme.of(context).textTheme.bodyLarge)
+                  ],
                 ),
               ),
             ],
@@ -155,12 +183,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       );
 
-  Widget row(TextEditingController controller, String label, Widget button) => Padding(
+  Widget row(TextEditingController controller, String label, Widget button) =>
+      Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         child: Row(
           spacing: 12,
           children: [
-            Expanded(child: TextField(controller: controller, decoration: InputDecoration(labelText: label))),
+            Expanded(
+                child: TextField(
+                    controller: controller,
+                    decoration: InputDecoration(labelText: label))),
             button,
           ],
         ),

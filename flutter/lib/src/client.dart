@@ -32,12 +32,15 @@ final class Noctule {
     SoundProfile profile = SoundProfile.balanced,
     bool keepUntilSynced = false,
   }) {
-    final (_, result) = _calls.start('configure', {
-      'channel': channel,
-      'volume': volume,
-      'profile': profile.name,
-      'keepUntilSynced': keepUntilSynced,
-    }, (_) {});
+    final (_, result) = _calls.start(
+        'configure',
+        {
+          'channel': channel,
+          'volume': volume,
+          'profile': profile.name,
+          'keepUntilSynced': keepUntilSynced,
+        },
+        (_) {});
     // Later calls work with the old settings if these are refused.
     _configured = result.then<void>((_) {}, onError: (_) {});
     return result;
@@ -50,7 +53,8 @@ final class Noctule {
   Future<AudioProblem?> preflight() async => _problem(await _call('preflight'));
 
   /// Why listening is on hold, or null once it works again. For example during a phone call.
-  Stream<AudioProblem?> interruptions() => _stream('interruptions', const {}, _problem);
+  Stream<AudioProblem?> interruptions() =>
+      _stream('interruptions', const {}, _problem);
 
   /// Plays [text] for nearby phones that listen to [messages], and repeats it until one replies or [tryFor] is
   /// over. Works while this phone is listening too.
@@ -67,17 +71,24 @@ final class Noctule {
   }) async =>
       _sendResult(await _call(
         'send',
-        {'text': text, 'waitForReply': waitForReply, 'tryForMs': tryFor.inMilliseconds},
+        {
+          'text': text,
+          'waitForReply': waitForReply,
+          'tryForMs': tryFor.inMilliseconds
+        },
         onProgress,
       ));
 
   /// Texts from nearby phones, each once. Replies to the senders by itself.
-  Stream<String> messages() => _stream('messages', const {}, (value) => value! as String);
+  Stream<String> messages() =>
+      _stream('messages', const {}, (value) => value! as String);
 
   /// Shows a ticket to a gate that runs [listen], and waits for the answer. A key for [Purpose.broadcast] is
   /// played once instead.
-  Future<TicketResult> sendToken(TokenKey key, {void Function(SendProgress progress)? onProgress}) async =>
-      _ticketResult(await _call('sendToken', {'key': key.toJson()}, onProgress));
+  Future<TicketResult> sendToken(TokenKey key,
+          {void Function(SendProgress progress)? onProgress}) async =>
+      _ticketResult(
+          await _call('sendToken', {'key': key.toJson()}, onProgress));
 
   /// Stays silent until a gate that runs [admitCrowd] or [rollCall] calls this phone, and then shows the ticket.
   Future<TicketResult> waitForCall(
@@ -86,13 +97,18 @@ final class Noctule {
     void Function(SendProgress progress)? onProgress,
   }) async =>
       _ticketResult(
-        await _call('waitForCall', {'key': key.toJson(), 'waitForMs': waitFor.inMilliseconds}, onProgress),
+        await _call(
+            'waitForCall',
+            {'key': key.toJson(), 'waitForMs': waitFor.inMilliseconds},
+            onProgress),
       );
 
   /// Waits for a gate that runs [listenForChallenges], and answers with the ticket. A recording of an earlier
   /// answer does not work there.
-  Future<TicketResult> respondToChallenge(TokenKey key, {Duration waitFor = const Duration(seconds: 30)}) async =>
-      _ticketResult(await _call('respondToChallenge', {'key': key.toJson(), 'waitForMs': waitFor.inMilliseconds}));
+  Future<TicketResult> respondToChallenge(TokenKey key,
+          {Duration waitFor = const Duration(seconds: 30)}) async =>
+      _ticketResult(await _call('respondToChallenge',
+          {'key': key.toJson(), 'waitForMs': waitFor.inMilliseconds}));
 
   /// A gate, for one person at a time. Also hears broadcasts, if [keys] holds the room's [TokenKey].
   ///
@@ -104,11 +120,15 @@ final class Noctule {
     Purpose? purpose,
     bool? acknowledge,
   }) =>
-      _stream('listen', {..._gate(keys, singleUse, purpose), 'acknowledge': acknowledge}, _gateEvent);
+      _stream(
+          'listen',
+          {..._gate(keys, singleUse, purpose), 'acknowledge': acknowledge},
+          _gateEvent);
 
   /// Like [listen], but for a crowd: calls the phones in [waitForCall] one by one, so that they do not talk over
   /// each other.
-  Stream<GateEvent> admitCrowd(List<NoctuleKey> keys, {bool singleUse = true, Purpose? purpose}) =>
+  Stream<GateEvent> admitCrowd(List<NoctuleKey> keys,
+          {bool singleUse = true, Purpose? purpose}) =>
       _stream('admitCrowd', _gate(keys, singleUse, purpose), _gateEvent);
 
   /// Calls the holders of [subjectIds] one by one, for example to take attendance. Their phones must be in
@@ -122,7 +142,11 @@ final class Noctule {
   }) =>
       _stream(
         'rollCall',
-        {..._gate(keys, singleUse, purpose), 'subjectIds': subjectIds.toList(), 'rounds': rounds},
+        {
+          ..._gate(keys, singleUse, purpose),
+          'subjectIds': subjectIds.toList(),
+          'rounds': rounds
+        },
         _gateEvent,
       );
 
@@ -134,10 +158,13 @@ final class Noctule {
     bool singleUse = true,
     Purpose? purpose,
   }) =>
-      _stream('listenForChallenges', _gate(keys, singleUse, purpose), _gateEvent, triggers: triggers);
+      _stream(
+          'listenForChallenges', _gate(keys, singleUse, purpose), _gateEvent,
+          triggers: triggers);
 
   /// Makes the key of one ticket. Best done on your server, because whoever has [issuer] can make every ticket.
-  Future<TokenKey> deriveKey(IssuerKey issuer, int subjectId, {Purpose purpose = Purpose.ticket}) async =>
+  Future<TokenKey> deriveKey(IssuerKey issuer, int subjectId,
+          {Purpose purpose = Purpose.ticket}) async =>
       TokenKey.fromJson(await _call('deriveKey', {
         'issuer': issuer.toJson(),
         'subjectId': subjectId,
@@ -146,11 +173,13 @@ final class Noctule {
 
   /// Used tickets that are not uploaded yet, oldest first. Call [markSynced] once your server has them.
   Future<List<Redemption>> unsynced({int limit = 100}) async =>
-      (await _call('unsynced', {'limit': limit}) as List<Object?>).map(_redemption).toList();
+      (await _call('unsynced', {'limit': limit}) as List<Object?>)
+          .map(_redemption)
+          .toList();
 
   /// Tells the phone that your server has stored these.
-  Future<void> markSynced(List<Redemption> redemptions) =>
-      _call('markSynced', {'redemptions': redemptions.map((it) => it.toJson()).toList()});
+  Future<void> markSynced(List<Redemption> redemptions) => _call('markSynced',
+      {'redemptions': redemptions.map((it) => it.toJson()).toList()});
 
   /// Forgets used tickets whose keys have ended, and returns how many. Gates do this by themselves now and then.
   Future<int> pruneExpired() async => await _call('pruneExpired') as int;
@@ -159,7 +188,9 @@ final class Noctule {
   /// [NoctuleErrorCode.cancelled]. Everything can be used again afterwards.
   Future<void> stop() => _call('stop');
 
-  Map<String, Object?> _gate(List<NoctuleKey> keys, bool singleUse, Purpose? purpose) => {
+  Map<String, Object?> _gate(
+          List<NoctuleKey> keys, bool singleUse, Purpose? purpose) =>
+      {
         'keys': keys.map((key) => key.toJson()).toList(),
         'singleUse': singleUse,
         'purpose': purpose?.name,
@@ -171,7 +202,8 @@ final class Noctule {
     void Function(SendProgress)? onProgress,
   ]) async {
     await (_configured ??= configure());
-    final (_, result) = _calls.start(method, arguments, (value) => onProgress?.call(_progress(value)));
+    final (_, result) = _calls.start(
+        method, arguments, (value) => onProgress?.call(_progress(value)));
     return result;
   }
 
@@ -190,12 +222,16 @@ final class Noctule {
       try {
         await (_configured ??= configure());
         if (!events.hasListener) return; // Cancelled meanwhile.
-        final (started, result) = _calls.start(method, arguments, (value) => events.add(read(value)));
+        final (started, result) =
+            _calls.start(method, arguments, (value) => events.add(read(value)));
         id = started;
-        triggering = triggers?.listen((_) => _calls.start('challenge', {'listener': started}, (_) {}));
+        triggering = triggers?.listen(
+            (_) => _calls.start('challenge', {'listener': started}, (_) {}));
         await result;
       } on NoctuleException catch (error, trace) {
-        if (error.code != NoctuleErrorCode.cancelled) events.addError(error, trace);
+        if (error.code != NoctuleErrorCode.cancelled) {
+          events.addError(error, trace);
+        }
       } finally {
         await triggering?.cancel();
         unawaited(events.close());

@@ -7,6 +7,7 @@
   <a href="https://central.sonatype.com/artifact/io.github.aman0-007/noctule-android"><img src="https://img.shields.io/maven-central/v/io.github.aman0-007/noctule-android?label=Maven%20Central" alt="Version on Maven Central"></a>
   <a href="https://pub.dev/packages/noctule"><img src="https://img.shields.io/pub/v/noctule?label=pub.dev" alt="Version on pub.dev"></a>
   <a href="https://www.npmjs.com/package/react-native-noctule"><img src="https://img.shields.io/npm/v/react-native-noctule?label=npm" alt="Version on npm"></a>
+  <a href="https://jitpack.io/#aman0-007/noctule"><img src="https://img.shields.io/jitpack/version/com.github.aman0-007/noctule?label=JitPack" alt="Version on JitPack"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache_2.0-blue" alt="Licence: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/Android-8%2B-3ddc84" alt="Android 8 or newer">
 </p>
@@ -46,6 +47,17 @@ Pick what your app is made with. Each guide takes you from nothing to a first me
 | **React Native** | `npm install react-native-noctule` | `Noctule.send('Hello')` | **[React Native guide →](react-native/README.md)** |
 
 They all speak the same language, so a Flutter app can talk to a Kotlin app.
+
+### Where it is published
+
+| | Package | |
+|---|---|---|
+| **Maven Central** | [`io.github.aman0-007:noctule-android`](https://central.sonatype.com/artifact/io.github.aman0-007/noctule-android) | For Kotlin |
+| **pub.dev** | [`noctule`](https://pub.dev/packages/noctule) | For Flutter, with an [API reference](https://pub.dev/documentation/noctule/latest/) |
+| **npm** | [`react-native-noctule`](https://www.npmjs.com/package/react-native-noctule) | For React Native |
+| **JitPack** | [`com.github.aman0-007.noctule:noctule-android`](https://jitpack.io/#aman0-007/noctule) | For Kotlin, if you [already use JitPack](docs/KOTLIN.md#only-want-a-part-of-it-or-use-jitpack) |
+
+All of them have the same version. [What changed in each one](CHANGELOG.md).
 
 ## How it works
 

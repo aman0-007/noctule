@@ -65,7 +65,7 @@ afterEvaluate {
                 artifactId = project.name
                 pom {
                     name.set("Noctule Android")
-                    description.set("Optional convenience wrapper wiring all four Noctule modules into a simple Android API.")
+                    description.set("Send texts and offline tickets between nearby Android phones with near-ultrasonic sound.")
                 }
             }
         }

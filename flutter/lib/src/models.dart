@@ -29,7 +29,8 @@ enum Purpose {
 
 /// A key that a gate accepts: an [IssuerKey] for all tickets of one event, or a single [TokenKey].
 sealed class NoctuleKey {
-  const NoctuleKey({required this.domainId, required this.secret, this.validUntil});
+  const NoctuleKey(
+      {required this.domainId, required this.secret, this.validUntil});
 
   /// Your number for the event, route or room, from 0 to 65535.
   final int domainId;
@@ -86,7 +87,11 @@ final class TokenKey extends NoctuleKey {
 /// The master key of one event. It can make every ticket, so keep it on your server and on gates.
 final class IssuerKey extends NoctuleKey {
   /// [secret] must hold at least 32 random bytes.
-  const IssuerKey({required super.domainId, required super.secret, this.validFrom, super.validUntil});
+  const IssuerKey(
+      {required super.domainId,
+      required super.secret,
+      this.validFrom,
+      super.validUntil});
 
   /// Reads what [toJson] wrote.
   factory IssuerKey.fromJson(Map<Object?, Object?> json) => IssuerKey(
@@ -100,8 +105,12 @@ final class IssuerKey extends NoctuleKey {
   final int? validFrom;
 
   @override
-  Map<String, Object?> toJson() =>
-      {'domainId': domainId, 'secret': secret, 'validFrom': validFrom, 'validUntil': validUntil};
+  Map<String, Object?> toJson() => {
+        'domainId': domainId,
+        'secret': secret,
+        'validFrom': validFrom,
+        'validUntil': validUntil
+      };
 }
 
 /// What a phone is doing to get a sound across.
@@ -133,7 +142,8 @@ final class SendProgress {
   final int parts;
 
   @override
-  String toString() => 'SendProgress(${step.name}, attempt $attempt, part $part of $parts)';
+  String toString() =>
+      'SendProgress(${step.name}, attempt $attempt, part $part of $parts)';
 }
 
 /// How a text went.
@@ -250,7 +260,8 @@ enum GateEventType {
 
 /// Something that a gate, a roll call or a listener noticed.
 final class GateEvent {
-  const GateEvent._(this.type, this.subjectId, this.round, this.token, this.error);
+  const GateEvent._(
+      this.type, this.subjectId, this.round, this.token, this.error);
 
   /// What happened.
   final GateEventType type;
@@ -268,12 +279,14 @@ final class GateEvent {
   final NoctuleException? error;
 
   @override
-  String toString() => 'GateEvent(${type.name}${subjectId == null ? '' : ', $subjectId'})';
+  String toString() =>
+      'GateEvent(${type.name}${subjectId == null ? '' : ', $subjectId'})';
 }
 
 /// One use of a ticket on this phone, to upload.
 final class Redemption {
-  const Redemption._(this.domainId, this.subjectId, this.nonce, this.redeemedAt);
+  const Redemption._(
+      this.domainId, this.subjectId, this.nonce, this.redeemedAt);
 
   /// The event.
   final int domainId;
@@ -288,8 +301,12 @@ final class Redemption {
   final int redeemedAt;
 
   /// For your server.
-  Map<String, Object?> toJson() =>
-      {'domainId': domainId, 'subjectId': subjectId, 'nonce': nonce, 'redeemedAt': redeemedAt};
+  Map<String, Object?> toJson() => {
+        'domainId': domainId,
+        'subjectId': subjectId,
+        'nonce': nonce,
+        'redeemedAt': redeemedAt
+      };
 }
 
 /// Why sound cannot be used.
@@ -408,12 +425,14 @@ NoctuleException? _exception(Object? value) {
 
 SendResult _sendResult(Object? value) {
   final json = value! as _Json;
-  return SendResult._(SendStatus.values.byName(json['status']! as String), _exception(json['error']));
+  return SendResult._(SendStatus.values.byName(json['status']! as String),
+      _exception(json['error']));
 }
 
 TicketResult _ticketResult(Object? value) {
   final json = value! as _Json;
-  return TicketResult._(TicketStatus.values.byName(json['status']! as String), _exception(json['error']));
+  return TicketResult._(TicketStatus.values.byName(json['status']! as String),
+      _exception(json['error']));
 }
 
 GateEvent _gateEvent(Object? value) {

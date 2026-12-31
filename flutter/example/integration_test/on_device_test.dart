@@ -20,23 +20,28 @@ void main() {
     expect(key.secret, '2QJigMW7k002m5DwmBhafGk9/O7Fvo4hoh9Lycx49QA=');
   });
 
-  testWidgets('plays a text while listening, then lets go of the microphone', (_) async {
+  testWidgets('plays a text while listening, then lets go of the microphone',
+      (_) async {
     final texts = noctule.messages().listen((_) {});
     final steps = <SendStep>{};
-    final result = await noctule.send('Hello', waitForReply: false, onProgress: (it) => steps.add(it.step));
+    final result = await noctule.send('Hello',
+        waitForReply: false, onProgress: (it) => steps.add(it.step));
     expect(result.status, SendStatus.sent, reason: '${result.error}');
     expect(steps, contains(SendStep.playing));
 
-    await expectLater(noctule.listen([issuer]), emitsError(isA<NoctuleException>()));
+    await expectLater(
+        noctule.listen([issuer]), emitsError(isA<NoctuleException>()));
     await texts.cancel();
-    final gate = noctule.listen([issuer]).listen((_) {}, onError: (Object error) => fail('$error'));
+    final gate = noctule.listen([issuer]).listen((_) {},
+        onError: (Object error) => fail('$error'));
     await Future<void>.delayed(const Duration(seconds: 2));
     await gate.cancel();
   });
 
   testWidgets('asks nobody and gets no answer', (_) async {
     final key = await noctule.deriveKey(issuer, 42);
-    final result = await noctule.waitForCall(key, waitFor: const Duration(seconds: 2));
+    final result =
+        await noctule.waitForCall(key, waitFor: const Duration(seconds: 2));
     expect(result.status, TicketStatus.notCalled, reason: '${result.error}');
     expect(await noctule.unsynced(), isEmpty);
   });
